@@ -206,8 +206,8 @@
     if (prevQuestion) take(index.search(prevQuestion, 4), 0.5); // keeps the topic for follow-up questions
     picked.sort((a, b) => b.score - a.score);
     let used = 0; const ctx = [];
-    for (const c of picked) { const block = `[${c.src} · ${c.title}] (link: ${c.href})\n${c.text}`; if (used + block.length > CONTEXT_BUDGET) continue; ctx.push(block); used += block.length; c.used = true; }
-    return { context: ctx.join("\n\n---\n\n"), sources: picked.filter((c) => c.used) };
+    for (const c of picked) { const block = `[${c.src} · ${c.title}]${c.href ? ` (link: ${c.href})` : ""}\n${c.text}`; if (used + block.length > CONTEXT_BUDGET) continue; ctx.push(block); used += block.length; c.used = true; }
+    return { context: ctx.join("\n\n---\n\n"), sources: picked.filter((c) => c.used && c.href) };
   }
 
   async function ask(question) {
@@ -253,8 +253,20 @@
   function autosize() { const t = $("q"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; }
 
   document.addEventListener("DOMContentLoaded", () => {
-    index = new Index(buildChunks());
+    const siteChunks = buildChunks();
+    index = new Index(siteChunks);
     $("count").textContent = index.chunks.length.toLocaleString("ar-LB");
+    // Add the group's own knowledge (chatbot/knowledge.md): every "## Heading" section becomes one searchable piece.
+    fetch("/api/chat?knowledge=1").then((r) => (r.ok ? r.json() : null)).then((j) => {
+      const text = (j && j.text) || ""; if (!text.trim()) return;
+      const extra = text.split(/^##\s+/m).slice(1).map((sec) => {
+        const nl = sec.indexOf("\n"), title = (nl < 0 ? sec : sec.slice(0, nl)).trim(), body = nl < 0 ? "" : sec.slice(nl + 1).trim();
+        return body ? { src: "Group knowledge", title, href: "", text: body.slice(0, 6000) } : null;
+      }).filter(Boolean);
+      if (!extra.length) return;
+      index = new Index(siteChunks.concat(extra));
+      $("count").textContent = index.chunks.length.toLocaleString("ar-LB");
+    }).catch(() => {});
     $("form").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q && !$("send").disabled) ask(q); });
     $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
     $("q").addEventListener("input", autosize);
