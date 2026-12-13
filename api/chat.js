@@ -1,6 +1,6 @@
 // Vercel serverless function for the Leaders Knot chatbot (chat.html).
 // Needs ONE environment variable in Vercel: ANTHROPIC_API_KEY
-// Optional: CHAT_MODEL (default claude-sonnet-5-5), KEYWORD_MODEL (default claude-haiku-5-5)
+// Optional: CHAT_MODEL (default claude-haiku-5-5), KEYWORD_MODEL (default claude-haiku-5-5)
 const API = "https://api.anthropic.com/v1/messages";
 
 const ANSWER_SYSTEM = `أنت «مساعد عقدة القادة»، مساعد موقع The Leaders Knot لقادة فوج صيدا الأول في جمعية الكشاف اللبناني.
@@ -77,7 +77,7 @@ module.exports = async function handler(req, res) {
       const last = messages[messages.length - 1];
       last.content = `<site_content>\n${context || "(لا توجد مقتطفات مطابقة)"}\n</site_content>\n\nسؤال القائد:\n${last.content}`;
       const r = await callClaude(key, {
-        model: process.env.CHAT_MODEL || "claude-sonnet-5-5",
+        model: process.env.CHAT_MODEL || "claude-haiku-5-5",
         max_tokens: 2500,
         system: ANSWER_SYSTEM,
         messages,
