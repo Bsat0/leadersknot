@@ -1,0 +1,226 @@
+// The Leaders Knot · chatbot ("اسأل العقدة").
+// 1) Turns every data file the site loads into small searchable pieces ("chunks").
+// 2) For each question: asks /api/chat for search keywords, finds the best chunks,
+//    then asks /api/chat to answer from those chunks only (streamed).
+(function (root) {
+  "use strict";
+  const W = root.window || root;
+
+  // ---------- turning the data into chunks ----------
+  const SKIP = new Set(["id", "color", "ink", "icon", "file", "url", "k", "c", "key", "outline", "letter"]);
+  function flat(v, depth) {
+    depth = depth || 0;
+    if (v == null || typeof v === "boolean") return "";
+    if (typeof v === "string" || typeof v === "number") return String(v).trim();
+    if (Array.isArray(v)) {
+      const short = v.every((x) => (typeof x === "string" && x.length < 40) || typeof x === "number");
+      return v.map((x) => flat(x, depth + 1)).filter(Boolean).join(short ? "، " : "\n");
+    }
+    if (typeof v === "object") {
+      return Object.entries(v).filter(([k]) => !SKIP.has(k)).map(([k, x]) => {
+        const t = flat(x, depth + 1); if (!t) return "";
+        return typeof x === "object" && !Array.isArray(x) ? t : (/^\d+$/.test(k) ? t : `${k}: ${t}`);
+      }).filter(Boolean).join("\n");
+    }
+    return "";
+  }
+  const MAX = 2800;
+  function buildChunks() {
+    const out = [];
+    const add = (src, title, href, obj) => {
+      const text = typeof obj === "string" ? obj : flat(obj);
+      if (!text) return;
+      if (text.length <= MAX) { out.push({ src, title: String(title || src), href, text }); return; }
+      const lines = text.split("\n"); let buf = "", part = 1;
+      for (const l of lines) {
+        if (buf && buf.length + l.length > MAX) { out.push({ src, title: `${title} (${part++})`, href, text: buf }); buf = ""; }
+        buf += (buf ? "\n" : "") + l.slice(0, MAX);
+      }
+      if (buf) out.push({ src, title: part > 1 ? `${title} (${part})` : String(title), href, text: buf });
+    };
+
+    (W.AGES || []).forEach((a) => add("الفئات العمرية", a.name, "#age/" + a.id, a));
+    (W.GAMES || []).forEach((g) => add("الألعاب", g.title, "#game/" + g.id, g));
+    ((W.YELLS || {}).items || []).forEach((y) => add("كتاب الصرخات", y.title, "#song/y" + y.num, { title: y.title, lines: y.lines, note: y.note }));
+    (W.TOOLKIT || []).forEach((t) => add("عدّة القائد", t.title, "#tool/" + t.id, t));
+    Object.entries(W.IDEAS || {}).forEach(([k, v]) => add("مختبر الأفكار", "أفكار: " + k, "#lab", v));
+
+    if (W.GB_LEVELS) add("الدفتر الأخضر", "مراحل الدفتر الأخضر", "#greenbook", { levels: W.GB_LEVELS, principles: W.GB_PRINCIPLES, note: W.GB_OUTLINE_NOTE });
+    (W.GREENBOOK || []).forEach((s) => add("الدفتر الأخضر", `جلسة ${s.num}: ${s.title}`, "#session/" + s.id, s));
+
+    const RB = W.REDBOOK;
+    if (RB) {
+      const { stages, annexes, ...head } = RB;
+      add("الدفتر الأحمر", RB.title || "الدفتر الأحمر", "#redbook", head);
+      (stages || []).forEach((s) => add("الدفتر الأحمر", s.name || s.heading, "#redbook", s));
+      (annexes || []).forEach((a) => add("الدفتر الأحمر", `ملحق ${a.n}: ${a.title}`, "#redbook", a));
+    }
+    const BB = W.BEAVERBOOK;
+    if (BB) {
+      (BB.chapters || []).forEach((c) => add("دفتر القنادس", c.title, "#beaverbook", (c.blocks || []).map((b) => b.t || flat(b)).join("\n")));
+      (BB.stages || []).forEach((s) => add("دفتر القنادس", s.name, "#beaverbook", s));
+      (BB.badges || []).forEach((b) => add("دفتر القنادس", `شارة ${b.name}`, "#beaverbook", b));
+    }
+    const BG = W.BADGEBOOK;
+    if (BG) {
+      add("دليل الأوسمة", BG.title || "دليل الأوسمة", "#badgebook", (BG.intro || []).map((b) => b.t || flat(b)).join("\n"));
+      (BG.groups || []).forEach((g) => (g.badges || []).forEach((b) => add("دليل الأوسمة", `${b.name} (${g.name})`, "#badgebook", b)));
+    }
+    const YB = W.YELLOWBOOK;
+    if (YB) {
+      add("الدفتر الأصفر", YB.title || "الدفتر الأصفر", "#yellowbook", { title: YB.title, branch: YB.branch, note: YB.note, intro: YB.intro });
+      (YB.stages || []).forEach((s) => add("الدفتر الأصفر", s.name, "#yellowbook", s));
+      (YB.annexes || []).forEach((a) => add("الدفتر الأصفر", a.heading, "#yellowbook", a));
+    }
+    const LG = W.LEADERS_GUIDE;
+    if (LG) (LG.sections || []).forEach((s) => (s.pages || []).forEach((p) => add("دليل القائد · " + s.ar, p.title, "#guide/" + p.id, (p.blocks || []).map((b) => b.t || flat(b)).join("\n"))));
+    (W.RESOURCES || []).forEach((r) => (r.sections || []).forEach((s) => (s.items || []).forEach((it) => add("الموارد · " + r.title, `${it.name}${it.en ? " (" + it.en + ")" : ""}`, "#resource/" + r.key, Object.assign({ section: s.title }, it)))));
+    return out;
+  }
+
+  // ---------- search (BM25 with light Arabic normalisation) ----------
+  const AR_DIGITS = "٠١٢٣٤٥٦٧٨٩";
+  function norm(s) {
+    return String(s).toLowerCase()
+      .replace(/[ً-ْٰـ]/g, "")
+      .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي").replace(/ة/g, "ه").replace(/ؤ/g, "و").replace(/ئ/g, "ي")
+      .replace(/[٠-٩]/g, (d) => AR_DIGITS.indexOf(d));
+  }
+  const STOP = new Set("في من على الى عن مع او ان ما هو هي هذا هذه ذلك التي الذي كل ثم لا لم قد كان the a an of to and or in on for is are what how with my me i".split(" "));
+  function stem(w) {
+    if (/^[a-z0-9]+$/.test(w)) return w.length > 4 ? w.replace(/(ing|es|s)$/, "") : w;
+    for (const p of ["وبال", "وال", "بال", "كال", "فال", "لل", "ال"]) if (w.startsWith(p) && w.length - p.length >= 3) { w = w.slice(p.length); break; }
+    for (const s of ["ات", "ون", "ين", "ها", "هم", "يه", "ه"]) if (w.endsWith(s) && w.length - s.length >= 3) { w = w.slice(0, -s.length); break; }
+    return w;
+  }
+  const tokens = (s) => norm(s).split(/[^\p{L}\p{N}]+/u).filter((t) => t.length > 1 && !STOP.has(t)).map(stem);
+
+  function Index(chunks) {
+    this.chunks = chunks; this.df = new Map(); this.tf = []; this.len = [];
+    chunks.forEach((c) => {
+      const toks = tokens(c.title + " " + c.title + " " + c.src + " " + c.text), m = new Map();
+      toks.forEach((t) => m.set(t, (m.get(t) || 0) + 1));
+      m.forEach((_, t) => this.df.set(t, (this.df.get(t) || 0) + 1));
+      this.tf.push(m); this.len.push(toks.length);
+    });
+    this.avg = this.len.reduce((a, b) => a + b, 0) / Math.max(1, this.len.length);
+  }
+  Index.prototype.search = function (query, n) {
+    const q = [...new Set(tokens(query))], N = this.chunks.length, k1 = 1.4, b = 0.75;
+    const scores = [];
+    this.tf.forEach((m, i) => {
+      let s = 0;
+      for (const t of q) {
+        const f = m.get(t); if (!f) continue;
+        const df = this.df.get(t), idf = Math.log(1 + (N - df + 0.5) / (df + 0.5));
+        s += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * this.len[i] / this.avg));
+      }
+      if (s > 0) scores.push([s, i]);
+    });
+    scores.sort((a, b2) => b2[0] - a[0]);
+    return scores.slice(0, n || 12).map(([s, i]) => Object.assign({ score: s }, this.chunks[i]));
+  };
+
+  const api = { buildChunks, Index, tokens };
+  if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
+
+  // ---------- chat UI ----------
+  const CONTEXT_BUDGET = 40000; // characters of site content sent with each question
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  let index = null;
+  const history = []; // {role, content}
+
+  function md(text) {
+    const inline = (s) => esc(s)
+      .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+      .replace(/\[([^\]]+)\]\((#[^)\s]*)\)/g, (m, t, h) => `<a href="index.html${h}">${t}</a>`);
+    const lines = text.split("\n"); let html = "", list = null;
+    const close = () => { if (list) { html += `</${list}>`; list = null; } };
+    for (const raw of lines) {
+      const l = raw.trimEnd();
+      let m;
+      if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { if (list !== "ul") { close(); html += "<ul>"; list = "ul"; } html += `<li>${inline(m[1])}</li>`; }
+      else if ((m = l.match(/^\s*(\d+|[٠-٩]+)[.)]\s+(.*)/))) { if (list !== "ol") { close(); html += "<ol>"; list = "ol"; } html += `<li>${inline(m[2])}</li>`; }
+      else if ((m = l.match(/^#{1,4}\s+(.*)/))) { close(); html += `<h4>${inline(m[1])}</h4>`; }
+      else if (!l.trim()) close();
+      else { close(); html += `<p>${inline(l)}</p>`; }
+    }
+    close(); return html;
+  }
+
+  function bubble(role, html) {
+    const d = document.createElement("div");
+    d.className = "msg " + role; d.dir = "auto"; d.innerHTML = html;
+    $("log").appendChild(d); d.scrollIntoView({ block: "end", behavior: "smooth" });
+    $("welcome").hidden = true; return d;
+  }
+
+  async function getKeywords(question) {
+    try {
+      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "keywords", messages: history.slice(-6).concat([{ role: "user", content: question }]) }) });
+      if (!r.ok) return [];
+      const j = await r.json(); return Array.isArray(j.keywords) ? j.keywords : [];
+    } catch (e) { return []; }
+  }
+
+  function pickContext(question, keywords) {
+    const seen = new Set(), picked = [];
+    const take = (list) => list.forEach((c) => { const k = c.href + "|" + c.title; if (!seen.has(k)) { seen.add(k); picked.push(c); } });
+    take(index.search(keywords.join(" ") + " " + question, 14));
+    keywords.slice(0, 12).forEach((k) => take(index.search(k, 3)));
+    picked.sort((a, b) => b.score - a.score);
+    let used = 0; const ctx = [];
+    for (const c of picked) { const block = `[${c.src} · ${c.title}] (link: ${c.href})\n${c.text}`; if (used + block.length > CONTEXT_BUDGET) continue; ctx.push(block); used += block.length; c.used = true; }
+    return { context: ctx.join("\n\n---\n\n"), sources: picked.filter((c) => c.used) };
+  }
+
+  async function ask(question) {
+    $("q").value = ""; autosize(); $("send").disabled = true; $("q").disabled = true;
+    bubble("user", `<p>${esc(question).replace(/\n/g, "<br>")}</p>`);
+    const bot = bubble("bot", `<div class="typing"><i></i><i></i><i></i></div>`);
+    let answer = "";
+    try {
+      const keywords = await getKeywords(question);
+      const { context, sources } = pickContext(question, keywords);
+      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "answer", messages: history.slice(-8).concat([{ role: "user", content: question }]), context }) });
+      if (!r.ok) {
+        let msg = ""; try { msg = (await r.json()).error || ""; } catch (e) {}
+        throw new Error(msg === "no_key" ? "المساعد غير مفعّل بعد: مفتاح Claude API غير موجود في إعدادات Vercel." : "تعذّر الوصول إلى المساعد. حاول مرة أخرى. " + msg);
+      }
+      const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const parts = buf.split("\n"); buf = parts.pop();
+        for (const line of parts) {
+          if (!line.startsWith("data:")) continue;
+          let ev; try { ev = JSON.parse(line.slice(5)); } catch (e) { continue; }
+          if (ev.type === "content_block_delta" && ev.delta && ev.delta.text) { answer += ev.delta.text; bot.innerHTML = md(answer); }
+          if (ev.type === "error") throw new Error((ev.error && ev.error.message) || "خطأ");
+        }
+        $("log").lastElementChild.scrollIntoView({ block: "end" });
+      }
+      if (!answer) answer = "لم أستطع الإجابة هذه المرة. حاول صياغة السؤال بطريقة أخرى.";
+      bot.innerHTML = md(answer);
+      const shown = sources.slice(0, 5);
+      if (shown.length) bot.insertAdjacentHTML("beforeend", `<div class="srcs"><span>المصادر:</span>${shown.map((s) => `<a href="index.html${esc(s.href)}">${esc(s.title.length > 48 ? s.title.slice(0, 46) + "…" : s.title)}</a>`).join("")}</div>`);
+      history.push({ role: "user", content: question }, { role: "assistant", content: answer });
+    } catch (e) {
+      bot.classList.add("err"); bot.innerHTML = `<p>${esc(e.message || "حدث خطأ.")}</p>`;
+    }
+    $("send").disabled = false; $("q").disabled = false; $("q").focus();
+  }
+
+  function autosize() { const t = $("q"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    index = new Index(buildChunks());
+    $("count").textContent = index.chunks.length.toLocaleString("ar-LB");
+    $("form").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q && !$("send").disabled) ask(q); });
+    $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
+    $("q").addEventListener("input", autosize);
+    document.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ask)));
+    $("clear").addEventListener("click", () => { history.length = 0; $("log").innerHTML = ""; $("welcome").hidden = false; $("q").focus(); });
+  });
+})(typeof window !== "undefined" ? window : globalThis);
