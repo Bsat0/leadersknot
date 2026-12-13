@@ -1,4 +1,4 @@
-// The Leaders Knot · chatbot ("اسأل العقدة").
+// The Leaders Knot · chatbot ("Minds").
 // 1) Turns every data file the site loads into small searchable pieces ("chunks").
 // 2) For each question: finds the best chunks locally (asking /api/chat for keywords only for non-Arabic questions),
 //    then asks /api/chat to answer from those chunks only (streamed).
