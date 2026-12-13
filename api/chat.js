@@ -80,7 +80,8 @@ module.exports = async function handler(req, res) {
     if (body.mode === "keywords") {
       const r = await callClaude(key, {
         model: process.env.KEYWORD_MODEL || "claude-haiku-5-5",
-        max_tokens: 200,
+        max_tokens: 300,
+        thinking: { type: "disabled" },
         system: KEYWORD_SYSTEM,
         messages,
       });
@@ -100,7 +101,9 @@ module.exports = async function handler(req, res) {
       last.content = `<site_content>\n${context || "(لا توجد مقتطفات مطابقة)"}\n</site_content>\n\nسؤال القائد:\n${last.content}`;
       const r = await callClaude(key, {
         model: process.env.CHAT_MODEL || "claude-haiku-5-5",
-        max_tokens: 1500,
+        max_tokens: 3000,
+        // No extended thinking: answers start right away, and the token budget goes to the answer itself.
+        thinking: { type: "disabled" },
         system: answerSystem(),
         messages,
         stream: true,
