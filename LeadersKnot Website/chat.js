@@ -1,6 +1,6 @@
 // The Leaders Knot · chatbot ("اسأل العقدة").
 // 1) Turns every data file the site loads into small searchable pieces ("chunks").
-// 2) For each question: asks /api/chat for search keywords, finds the best chunks,
+// 2) For each question: finds the best chunks locally (asking /api/chat for keywords only for non-Arabic questions),
 //    then asks /api/chat to answer from those chunks only (streamed).
 (function (root) {
   "use strict";
@@ -125,7 +125,7 @@
   if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
 
   // ---------- chat UI ----------
-  const CONTEXT_BUDGET = 40000; // characters of site content sent with each question
+  const CONTEXT_BUDGET = 18000; // characters of site content sent with each question
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let index = null;
@@ -164,11 +164,15 @@
     } catch (e) { return []; }
   }
 
-  function pickContext(question, keywords) {
+  // Arabic questions search the (Arabic) site directly; others need Claude to translate them into Arabic keywords.
+  const isArabic = (s) => (s.match(/[\u0600-\u06FF]/g) || []).length >= (s.match(/[A-Za-z]/g) || []).length;
+
+  function pickContext(question, keywords, prevQuestion) {
     const seen = new Set(), picked = [];
-    const take = (list) => list.forEach((c) => { const k = c.href + "|" + c.title; if (!seen.has(k)) { seen.add(k); picked.push(c); } });
+    const take = (list, w) => list.forEach((c) => { const k = c.href + "|" + c.title; if (!seen.has(k)) { seen.add(k); if (w) c.score *= w; picked.push(c); } });
     take(index.search(keywords.join(" ") + " " + question, 14));
     keywords.slice(0, 12).forEach((k) => take(index.search(k, 3)));
+    if (prevQuestion) take(index.search(prevQuestion, 4), 0.5); // keeps the topic for follow-up questions
     picked.sort((a, b) => b.score - a.score);
     let used = 0; const ctx = [];
     for (const c of picked) { const block = `[${c.src} · ${c.title}] (link: ${c.href})\n${c.text}`; if (used + block.length > CONTEXT_BUDGET) continue; ctx.push(block); used += block.length; c.used = true; }
@@ -181,8 +185,11 @@
     const bot = bubble("bot", `<div class="typing"><i></i><i></i><i></i></div>`);
     let answer = "";
     try {
-      const keywords = await getKeywords(question);
-      const { context, sources } = pickContext(question, keywords);
+      // Only ask Claude for keywords when the local search can't handle the question on its own.
+      const needKeywords = !isArabic(question) || index.search(question, 3).length < 3;
+      const keywords = needKeywords ? await getKeywords(question) : [];
+      const prevQuestion = (history.filter((m) => m.role === "user").pop() || {}).content || "";
+      const { context, sources } = pickContext(question, keywords, prevQuestion);
       const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "answer", messages: history.slice(-8).concat([{ role: "user", content: question }]), context }) });
       if (!r.ok) {
         let msg = ""; try { msg = (await r.json()).error || ""; } catch (e) {}
