@@ -1,0 +1,898 @@
+(() => {
+  "use strict";
+  const AGES = window.AGES || [], GAMES = window.GAMES || [], SONGS = window.SONGS || [];
+  const TOOLS = window.TOOLKIT || [], IDEAS = window.IDEAS || {}, LEVELS = window.GB_LEVELS || [];
+  const RB = window.REDBOOK || null;
+  const keyNum = (s) => (String(s.num)[0] === "L" ? 100 + +String(s.num).slice(1) : +s.num);
+  const SESSIONS = (window.GREENBOOK || []).slice().sort((a, b) => keyNum(a) - keyNum(b));
+  const main = document.getElementById("main");
+  const AGE = Object.fromEntries(AGES.map((a) => [a.id, a]));
+
+  // ---------- game categories ----------
+  const CATS = [
+    { id: "Icebreaker", name: "كسر الجليد", icon: "hand", c: "#f28c38", text: "تعارف على الأسماء، تحمية لمجموعة جديدة، وضحك للجميع في الدقائق العشر الأولى." },
+    { id: "Active", name: "ألعاب حركية", icon: "zap", c: "#e5484d", text: "ركض ومطاردة وطاقة عالية. مثالية بعد المدرسة أو قبل فقرة المهارة." },
+    { id: "Team challenge", name: "تحديات الفريق", icon: "puzzle", c: "#7c5cff", text: "مسائل لا تحلّها الطليعة إلا معاً: تخطيط وثقة وتواصل." },
+    { id: "Wide game", name: "ألعاب كبرى", icon: "map", c: "#26a44f", text: "ألعاب واسعة على مساحة كبيرة، فيها أدوار وخطة وقصة." },
+    { id: "Night game", name: "ألعاب ليلية", icon: "moon", c: "#3b4a8f", text: "للمخيم بعد حلول الظلام: تسلّل وصبر وقليل من التشويق." },
+    { id: "Skills", name: "ألعاب المهارات", icon: "knot", c: "#c28a00", text: "العقد والبوصلة والإسعاف وتتبّع الأثر، نتعلّمها باللعب." },
+    { id: "Quiet", name: "ألعاب هادئة", icon: "chat", c: "#0e9aa7", text: "ألعاب هادئة لتهدئة المجموعة أو ختام الاجتماع أو لسهرة ماطرة." }
+  ];
+  const CAT = Object.fromEntries(CATS.map((c) => [c.id, c]));
+
+  // ---------- helpers ----------
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const ic = (name, cls) => `<svg${cls ? ` class="${cls}"` : ""} aria-hidden="true"><use href="#i-${name}"/></svg>`;
+  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  const shuffle = (arr) => arr.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+  const arNum = (n) => String(n).replace(/\d/g, (d) => "٠١٢٣٤٥٦٧٨٩"[d]);
+  const fmtDur = (m) => !m ? "" : m >= 1440 ? `${Math.round(m / 1440 * 10) / 10} days` : m >= 180 ? `${Math.round(m / 60 * 10) / 10} hours` : `${m} min`;
+  const fmtDurAr = (m) => !m ? "" : m >= 1440 ? `${arNum(Math.round(m / 60))} ساعة` : m >= 180 ? `${arNum(Math.round(m / 60 * 10) / 10)} ساعات` : `${arNum(m)} دقيقة`;
+  const unitStyle = (a) => `--c:${a.color};--ink-on:${a.ink || "#fff"}`;
+  const ageDots = (ids) => (ids || []).map((id) => AGE[id] ? `<span class="dot" title="${esc(AGE[id].name)}" style="background:${AGE[id].color};box-shadow:0 0 0 1px rgba(0,0,0,.12)"></span>` : "").join("");
+  const toast = (msg, icon) => { const t = document.getElementById("toast"); t.innerHTML = ic(icon || "check") + esc(msg); t.classList.add("show"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("show"), 2200); };
+  const gamesFor = (age, f) => GAMES.filter((g) => (!age || g.ages.includes(age)) && (!f || f(g)));
+  const songsFor = (age, f) => SONGS.filter((s) => (!age || s.ages.includes(age)) && (!f || f(s)));
+  const LV = (id) => LEVELS.find((l) => l.id === id);
+  const lvName = (id) => (LV(id) && LV(id).ar) || id;
+
+  // ---------- saved kit ----------
+  const STORE = "lg-saved-v1";
+  let saved = (() => { try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) { return []; } })();
+  const isSaved = (k) => saved.some((s) => s.k === k);
+  function persist() { try { localStorage.setItem(STORE, JSON.stringify(saved)); } catch (e) {} updateCount(true); }
+  function toggleSave(item) {
+    if (isSaved(item.k)) { saved = saved.filter((s) => s.k !== item.k); toast("Removed from My kit", "bookmark"); }
+    else { saved.unshift(Object.assign({ at: Date.now() }, item)); toast("Saved to My kit", "bookmark"); }
+    persist();
+  }
+  function updateCount(bump) { const c = document.getElementById("saved-count"); c.textContent = saved.length; c.hidden = !saved.length; if (bump) { c.classList.remove("bump"); void c.offsetWidth; c.classList.add("bump"); } }
+  const saveBtn = (k, title, href, label) => `<button class="btn ghost sm" data-save="${esc(k)}" data-title="${esc(title)}" data-href="${esc(href)}" aria-pressed="${isSaved(k)}">${ic("bookmark")}<span>${isSaved(k) ? (label ? label[1] : "Saved") : (label ? label[0] : "Save")}</span></button>`;
+  const printBtn = (label) => `<button class="btn ghost sm" data-print>${ic("print")}${label || "Print"}</button>`;
+  const store = { get: (k) => localStorage.getItem(k), set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
+
+  // ---------- cards ----------
+  const gameCard = (g) => { const c = CAT[g.type] || CATS[0]; return `<a class="card" style="--c:${c.c}" href="#game/${g.id}" dir="rtl" lang="ar">${ic("arrow", "go")}
+    <div class="card-top"><span class="ico-badge">${ic(c.icon)}</span><div><span class="tag gray">${esc(c.name)}</span></div></div>
+    <h3>${esc(g.title)}</h3><p>${esc(g.how[0])}</p>
+    <div class="meta"><span class="tag gray">${ic("clock")}${esc(g.timeAr || arNum(g.time) + " د")}</span><span class="tag gray">${ic(g.space === "outdoor" ? "tent" : g.space === "indoor" ? "home" : "compass")}${esc(g.spaceAr || "")}</span><span style="display:inline-flex;gap:3px;align-items:center;margin-inline-start:auto">${ageDots(g.ages)}</span></div></a>`; };
+  const songCard = (s) => `<a class="card" style="--c:#0e9aa7" href="#song/${s.id}">${ic("arrow", "go")}
+    <div class="card-top"><span class="ico-badge">${ic(s.type === "Yell" ? "mic" : s.type === "Campfire" ? "flame" : "music")}</span><span class="tag gray">${esc(s.type)}</span></div>
+    <h3>${esc(s.title)}</h3><p>${esc(s.lyrics.split("\n")[0])}…</p>
+    <div class="meta"><span class="tag ${s.origin === "Original" ? "ember" : ""}">${esc(s.origin)}</span><span style="display:inline-flex;gap:3px;align-items:center;margin-left:auto">${ageDots(s.ages)}</span></div></a>`;
+  const sessionCard = (s) => `<a class="card" style="--c:#26a44f" href="#session/${s.id}" dir="rtl" lang="ar">
+    <span class="num">الجلسة ${arNum(s.num)}</span>
+    <h3>${esc(s.title)}</h3><p>${esc(s.goal).slice(0, 150)}${(s.goal || "").length > 150 ? "…" : ""}</p>
+    <div class="meta"><span class="tag">${esc(lvName(s.level))}</span>${s.group ? `<span class="tag gray">${esc(s.group)}</span>` : ""}${s.time || s.duration ? `<span class="tag gray">${ic("clock")}${esc(s.time || fmtDurAr(s.duration))}</span>` : ""}</div></a>`;
+  const toolCard = (t) => `<a class="card" style="--c:#f28c38" href="#tool/${t.id}" dir="rtl" lang="ar">${ic("arrow", "go")}<div class="card-top"><span class="ico-badge" style="font-size:1.3rem">${t.icon}</span><span class="tag gray">${esc(t.tag)}</span></div><h3>${esc(t.title)}</h3><p>${esc(t.intro)}</p></a>`;
+  const ageCard = (a) => `<a class="card unit-card" style="${unitStyle(a)}" href="#age/${a.id}" dir="rtl" lang="ar">
+    <div class="swatch">${ic(a.icon, "bg")}<div class="range"><small>العمر</small>${esc(a.range)}</div>${ic("arrow")}</div>
+    <div class="body"><h3>${esc(a.name)}</h3><p>${esc(a.profile)}</p></div></a>`;
+  const pageHead = (o) => `<section class="page-head ${o.unit ? "unit" : ""}" style="${o.unit ? unitStyle(o.unit) + ";--accent:" + o.unit.color : o.accent ? "--accent:" + o.accent : ""}" ${o.rtl ? 'dir="rtl" lang="ar"' : ""}>
+    ${o.icon ? ic(o.icon, "big-ico") : ""}<div class="wrap">${o.crumb ? `<a class="crumb" href="${o.crumb[0]}">${ic(o.rtl ? "arrow" : "back")}${esc(o.crumb[1])}</a><br>` : ""}
+    <span class="eyebrow">${esc(o.eyebrow)}</span><h1>${esc(o.title)}</h1>${o.text ? `<p>${esc(o.text)}</p>` : ""}</div></section>`;
+
+  // ---------- home ----------
+  const sparkCards = () => `<div dir="rtl" lang="ar"><small>المهمة</small><b>${esc(pick(IDEAS.missions))}</b></div><div dir="rtl" lang="ar"><small>المكان</small><b>${esc(pick(IDEAS.settings))}</b></div><div dir="rtl" lang="ar"><small>المفاجأة</small><b>${esc(pick(IDEAS.twists))}</b></div><div dir="rtl" lang="ar"><small>الجائزة</small><b>${esc(pick(IDEAS.rewards))}</b></div>`;
+  function home() {
+    const day = Math.floor(Date.now() / 864e5);
+    const orbit = [["#books", "book", "#26a44f", "Green Book", `${SESSIONS.length} sessions`, "8%", "4%", "0s"], ["#redbook", "book", "#b91111", "Red Book", "Pioneers 16–18", "30%", "48%", "1.2s"], ["#games", "dice", "#7c5cff", "Games", `${GAMES.length} with twists`, "58%", "8%", "2.1s"], ["#lab", "spark", "#f28c38", "Idea Lab", "8 generators", "80%", "44%", ".6s"], ["#guide", "shield", "#e47534", "Leader's Guide", "ceremonies & rules", "2%", "56%", "1.6s"]];
+    return `<section class="hero"><div class="wrap hero-in"><div>
+      <span class="eyebrow">${ic("compass")}Saida 1 · The Leaders Knot</span>
+      <h1>Ready for the next meeting? <em>Now you are.</em></h1>
+      <p class="lead">Games, songs, every LSA book from Beavers to Rovers, badges, age-group guides and an Idea Lab that plans your meeting for you.</p>
+      <form class="hero-search" data-search>${ic("search")}<input type="search" name="q" id="hero-q" placeholder="Search games, songs, sessions…" aria-label="Search the guidebook"><button class="btn">Search</button></form>
+      <div class="chips">${["rainy day", "campfire", "first aid", "knots", "Beavers", "night game", "compass", "patrol leader"].map((c) => `<a class="chip" href="#search/${encodeURIComponent(c)}">${c}</a>`).join("")}</div></div>
+      <div class="hero-art" aria-hidden="true">${orbit.map(([h, i, c, t, s, top, left, d]) => `<a class="orbit" tabindex="-1" href="${h}" style="top:${top};left:${left};animation-delay:${d}"><i style="background:${c}">${ic(i)}</i><span>${t}<small>${s}</small></span></a>`).join("")}</div></div>
+      <div class="stripes">${AGES.map((a, i) => `<span style="background:${a.color};animation-delay:${i * 0.08}s"></span>`).join("")}</div></section>
+    <div class="wrap"><div class="tiles">
+      ${[["#guide", "shield", "#e47534", LG_PAGES.length, "Leader's Guide", "from the LSA portal, in Arabic"], ["#books", "book", "#26a44f", SESSIONS.length, "Programme", "Yellow, Green & Red Book"], ["#resources", "scroll", "#0e9aa7", RES_ITEMS.length, "Resources", "games & activities from the portal"], ["#games", "dice", "#7c5cff", GAMES.length, "Games", `in ${CATS.length} categories`], ["#songs", "music", "#da6bff", SONGS.length, "Songs & yells", "for circle and campfire"], ["#ages", "users", "#e47534", AGES.length, "Age groups", "Beavers to Rovers"], ["#lab", "spark", "#f28c38", 8, "Idea Lab", "generators"]]
+        .map(([h, i, c, n, t, s]) => `<a class="tile rv" style="--c:${c}" href="${h}"><span class="ico-badge">${ic(i)}</span><span class="big" data-count="${n}">0</span><b>${t}</b><span>${s}</span></a>`).join("")}
+    </div></div>
+    <section class="section"><div class="wrap"><div class="section-head"><div><span class="eyebrow">${ic("users")}Know your scouts</span><h2>Pick a unit</h2></div><a class="btn ghost sm" href="#ages">All age groups ${ic("arrow")}</a></div>
+      <div class="grid">${AGES.map((a) => ageCard(a).replace('class="card', 'class="rv card')).join("")}</div></div></section>
+    <section class="section tight"><div class="wrap"><div class="spark rv">
+      <div><span class="eyebrow">${ic("spark")}Stuck for an idea?</span><h2>Spark a challenge in one click</h2><p>A mission, a setting, a twist and a prize. Hand it to a patrol and watch what they invent.</p>
+      <div class="actions"><button class="btn" id="home-spark">${ic("dice")}Spark me</button><a class="btn ghost" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.3)" href="#lab/meeting">Build a whole meeting ${ic("arrow")}</a></div></div>
+      <div class="spark-cards reveal-anim" id="home-spark-out" aria-live="polite">${sparkCards()}</div></div></div></section>
+    <section class="section tight"><div class="wrap"><div class="section-head"><div><span class="eyebrow">${ic("target")}Today's picks</span><h2>Try this at your next meeting</h2></div></div>
+      <div class="grid wide">${[gameCard(GAMES[day % GAMES.length]), songCard(SONGS[(day * 7) % SONGS.length]), SESSIONS.length ? sessionCard(SESSIONS[day % SESSIONS.length]) : ""].map((h) => h.replace('class="card', 'class="rv card')).join("")}</div></div></section>
+    <section class="section tight"><div class="wrap"><div class="section-head"><div><span class="eyebrow">${ic("heart")}Why we do it</span><h2>Saida 1, out there</h2></div></div>
+      <div class="strip">${[["campfire-1280", "Campfire night"], ["group-camp-1280", "Group camp"], ["friendships-1280", "Lifelong friendships"], ["heart-for-saida-1280", "Heart for Saida"], ["jiba-w-siba-1280", "Jiba w Siba 2024"]].map(([f, c]) => `<figure class="rv"><img src="img/${f}.webp" alt="${c}" loading="lazy"><figcaption>${c}</figcaption></figure>`).join("")}</div></div></section>`;
+  }
+
+  // ---------- ages ----------
+  const ages = () => pageHead({ eyebrow: "اعرف أفرادك", title: "الفروع والأعمار", text: "اختر وحدتك: شعارها ووعدها، طريق أفرادها، ودفترها وألعابها وأناشيدها ومراسمها في مكان واحد.", icon: "users", accent: "#e47534", rtl: true }) +
+    `<section class="section"><div class="wrap"><div class="grid">${AGES.map((a) => ageCard(a).replace('class="card', 'class="rv card')).join("")}</div></div></section>`;
+
+  // Unit identity, quoted from the LSA books: Beavers curriculum (protocols chapter), Yellow Book intro,
+  // and the Leader's Guide promise ceremonies (lg37 scouts, lg41 rovers). Nothing here is invented.
+  const SCOUT_PROMISE = ["أعاهد واعداً بشرفي أن:", "١. أقوم بواجبي نحو الله والوطن", "٢. أساعد الناس في كل حين", "٣. أطيع قانون الكشاف وأحياه."];
+  const UNIT_ID = {
+    beavers: () => [["الصرخة", ["قندس دومًا ... نشيط"], "#e5484d", "mic"], ["الشعار", ["نمرح معًا."], "#e47534", "smile"], ["الوعد", ["أعد بأن أكون لطيفًا ومساعدًا لأصدقائي."], "#7c5cff", "hand"], ["بنود الحواس الخمس", ["القندس ينظر من حوله جيداً", "القندس يشم الهواء النظيف", "القندس يسمع القصص الجميلة", "القندس يقول أفكاره بلطف", "القندس يتعرَّف على الأشياء الجديدة"], "#26a44f", "eye"]],
+    cubs: () => { const g = (h) => ((YB && YB.intro || []).find((x) => x.heading === h) || {}).lines || [];
+      return [["الشعار", g("الشعار"), "#e47534", "smile"], ["الشريعة", g("الشريعة"), "#26a44f", "scroll"], ["حكم الغاب", g("حكم الغاب"), "#7c5cff", "paw"], ["الوعد", g("الوعد"), "#e5484d", "hand"]]; },
+    scouts: () => [["الشعار", ["مرشدة دوماً.... مستعدة", "كشاف دوماً.... مستعد"], "#e47534", "smile"], ["الوعد", SCOUT_PROMISE, "#e5484d", "hand"], ["فضائل الكشاف الثلاث", ["الصدق", "الطهارة", "الإخلاص"], "#26a44f", "heart"], ["واجب الكشاف اليومي", ["عمل الخير."], "#7c5cff", "star"]],
+    pioneers: () => [["الشعار", ["رائدة.... خدومة"], "#e47534", "smile"], ["الوعد", SCOUT_PROMISE, "#e5484d", "hand"]],
+    rovers: () => [["الشعار", ["جوال.... خدوم"], "#e47534", "smile"], ["الوعد", SCOUT_PROMISE, "#e5484d", "hand"]],
+  };
+  // القانون الكشفي, as sent by the user (Saida 1), 2026-12-13. [key word, rest of the article]
+  const SCOUT_LAW = [["يعمل", "ليثق الناس بشرفه"], ["مخلص", "لوطنه، لقادته، لذويه، و لمرؤوسيه"], ["يخدم", "و يخلص لقريبه"], ["صديق", "للجميع و أخ لكل كشاف"], ["شهم", "و رفيع الأخلاق"], ["يرى", "جمال الطبيعة و يحب نباتها و حيوانها"], ["مطيع", "بدون تردد و لا يأتي عملاً غير كامل"], ["سيّد اعصابه", "يشدو و يبتسم في المصاعب"], ["مقتصد", "و يعتني بمتاع غيره"], ["طاهر", "في أفكاره و أقواله و أعماله"]];
+  const lawCard = () => `<div class="law-card rv"><h3><span class="fun-badge" style="--k:#b91111">${ic("scroll")}</span>القانون الكشفي</h3><ol class="law">${SCOUT_LAW.map(([k, r], i) => `<li style="--d:${i * 0.05}s"><span class="law-n">${arNum(i + 1)}</span><span>الكشاف <b>${esc(k)}</b> ${esc(r)}</span></li>`).join("")}</ol></div>`;
+  // The scout's path through the unit's book.
+  const RB_ICONS = ["flag", "run", "tent", "star"];
+  function unitPath(id) {
+    if (id === "beavers") return { title: "طريق القندس", href: "#beaverbook", cls: "bb", steps: BB.stages.map((s, i) => [s.name.replace(/^مرحلة\s*/, ""), ["leaf", "paw", "drop", "sun", "star"][i] || "star"]) };
+    if (id === "cubs") return { title: "طريق الجرموز", href: "#yellowbook", cls: "", steps: YB.stages.map((s, i) => [s.name.replace(/^مرحلة\s*/, ""), YB_STAGE_ICON[i] || "star"]) };
+    if (id === "scouts") return { title: "طريق الكشاف", href: "#greenbook", cls: "gb", steps: LEVELS.map((l, i) => [l.ar, ["flag", "check", "tent", "compass", "award", "star"][i] || "star"]) };
+    if (id === "pioneers" || id === "rovers") return { title: id === "pioneers" ? "طريق الرائدة" : "طريق الجوال", href: "#redbook", cls: "rb", steps: RB.stages.map((s, i) => [(s.name || s.title).replace(/^مرحلة\s*/, "").replace(/"/g, ""), RB_ICONS[i] || "star"]) };
+    return null;
+  }
+  // What a leader can open for each unit, in order.
+  function unitMenu(id, a) {
+    const g = gamesFor(id), s = songsFor(id);
+    const sec = LG.sections.find((x) => x.age === (id === "pioneers" ? "rovers" : id));
+    const t = (href, icon, title, sub, c, tab) => ({ href, icon, title, sub, c, tab });
+    const book = { beavers: t("#beaverbook", "paw", "منهاج القنادس", "المراحل، القصة، الشارات", BB_C), cubs: t("#yellowbook", "book", "الدفتر الأصفر", `${arNum(YB.stages.length)} مراحل وأوسمة الهواية`, YB_C), scouts: t("#greenbook", "book", "الدفتر الأخضر", `${arNum(SESSIONS.length)} جلسة جاهزة`, "#26a44f"), pioneers: t("#redbook", "book", "الدفتر الأحمر", "المراحل والملاحق", "#b91111"), rovers: t("#redbook", "book", "الدفتر الأحمر", "المراحل والملاحق", "#b91111"), leaders: t("#guide", "flag", "دليل القائد", "الأنظمة والمراسم والتقنيات", "#14342a") }[id];
+    const items = [book];
+    if (id === "scouts") items.push(t("#badgebook", "award", "دفتر الأوسمة", `${arNum((window.BADGEBOOK || { groups: [] }).groups.reduce((n, x) => n + x.badges.length, 0))} وساماً للزي`, "#1f7a3d"));
+    if (id === "beavers") items.push(t("#beaverbook", "award", "شارات وأوسمة القنادس", `${arNum(BB.badges.length)} وساماً`, "#7c5cff"));
+    if (id === "cubs") items.push(t("#yellowbook", "award", "أوسمة الهواية", "في آخر الدفتر الأصفر", "#7c5cff"));
+    if (id === "leaders") items.push(t("#toolkit", "tool", "عدّة القائد", "أدوات وقوائم جاهزة", "#e47534"));
+    items.push(t(null, "dice", "الألعاب", `${arNum(g.length)} لعبة`, "#e47534", "games"));
+    items.push(t(null, "music", "الأناشيد والصيحات", `${arNum(s.length)}`, "#2f6fd6", "songs"));
+    if (sec) items.push(t(null, "whistle", esc(sec.ar), `${arNum(sec.pages.length)} مراسم`, "#e5484d", "cer"));
+    items.push(t(`#lab/meeting?age=${a.id}`, "spark", "خطّط اجتماعاً", "مختبر الأفكار يبنيه لك", a.color));
+    const panels = {
+      games: `<div class="grid">${g.map((x) => gameCard(x)).join("")}</div>`,
+      songs: `<div class="grid">${s.map((x) => songCard(x)).join("")}</div>`,
+      cer: sec ? `<div class="unit-cer">${sec.pages.map((p, i) => `<a class="unit-cer-item" href="#guide/${p.id}"><span class="fun-badge" style="--k:${FUN[i % FUN.length]}">${ic(iconFor(p.title) || "flag")}</span><b>${esc(p.title)}</b>${ic("arrow", "go")}</a>`).join("")}</div>` : "",
+    };
+    return { items, panels };
+  }
+
+  function ageDetail(id) {
+    const a = AGE[id]; if (!a) return notFound();
+    const idCards = UNIT_ID[id] ? UNIT_ID[id]() : [];
+    const path = unitPath(id), m = unitMenu(id, a);
+    return pageHead({ eyebrow: `${a.range} · ${a.motto}`, title: a.name, text: a.profile, unit: a, icon: a.icon, crumb: ["#ages", "الفروع والأعمار"], rtl: true }) +
+      `<section class="section" dir="rtl" lang="ar" style="--u:${a.color}"><div class="wrap">
+        ${idCards.length ? `<div class="yb-intro unit-id">${idCards.map(([h, lines, k, i]) => `<div class="yb-card rv" style="--k:${k}"><h3><span class="fun-badge" style="--k:${k}">${ic(i)}</span>${esc(h)}</h3>${h === "الوعد" ? `<div class="oath">${lines.map((x) => `<p>${esc(x)}</p>`).join("")}</div>` : `<ul class="clean">${lines.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`}</div>`).join("")}</div>` : ""}
+        ${["scouts", "pioneers", "rovers"].includes(id) ? lawCard() : ""}
+        ${path ? `<h2 class="yb-h">${ic("map")}${esc(path.title)}</h2>
+        <div class="yb-path ${path.cls}" style="grid-template-columns:repeat(${path.steps.length},1fr)">${path.steps.map(([n, i], k) => `<a class="yb-step rv" href="${path.href}" style="--d:${k * 0.08}s"><span class="yb-dot">${ic(i)}</span><b>${esc(n)}</b><small>${arNum(k + 1)}</small></a>`).join("")}</div>` : ""}
+        <h2 class="yb-h">${ic("compass")}إلى أين تريد أن تذهب؟</h2>
+        <div class="unit-menu">${m.items.map((x) => x.tab
+          ? `<button type="button" class="unit-tile rv" style="--c:${x.c}" data-utab="${x.tab}" aria-expanded="false"><span class="unit-tile-ico">${ic(x.icon)}</span><b>${x.title}</b><small>${x.sub}</small></button>`
+          : `<a class="unit-tile rv" style="--c:${x.c}" href="${x.href}"><span class="unit-tile-ico">${ic(x.icon)}</span><b>${x.title}</b><small>${x.sub}</small></a>`).join("")}</div>
+        ${Object.entries(m.panels).filter(([, h]) => h).map(([k, h]) => `<div class="unit-panel" id="up-${k}" hidden>${h}</div>`).join("")}
+      </div></section>`;
+  }
+
+  // ---------- programme books ----------
+  const books = () => pageHead({ eyebrow: "Programme", title: "The scout books", text: "The Lebanese Scouts Association's progression books, in Arabic, ready to run and track.", icon: "book", accent: "#26a44f" }) +
+    `<section class="section"><div class="wrap"><div class="book-pick">
+      <a class="book rv" style="--c:${BB_C}" href="#beaverbook">${ic("paw", "bg")}<span class="ar" lang="ar">منهاج القنادس</span><h2>Beavers curriculum</h2><p>Beavers, the youngest unit. Stages and requirements, the forest-friends story, ceremonies and badges.</p><span class="btn sm" style="margin-top:1.2rem">Open ${ic("arrow")}</span></a>
+      <a class="book rv" style="--c:#c9a400" href="#yellowbook">${ic("paw", "bg")}<span class="ar" lang="ar">الدفتر الأصفر</span><h2>Yellow Book</h2><p>Cubs, 7–11. Five stages from Candidate to Second Star, plus hobby badges.</p><span class="btn sm" style="margin-top:1.2rem">Open ${ic("arrow")}</span></a>
+      <a class="book rv" style="--c:#1f7a3d" href="#badgebook">${ic("award", "bg")}<span class="ar" lang="ar">دفتر الأوسمة</span><h2>Badges book</h2><p>Guides & Scouts, 11–15. Every badge a scout can earn and sew on the uniform, with a tracker.</p><span class="btn sm" style="margin-top:1.2rem">Open ${ic("arrow")}</span></a>
+      <a class="book rv" style="--c:#26a44f" href="#greenbook">${ic("book", "bg")}<span class="ar" lang="ar">الدفتر الأخضر</span><h2>Green Book</h2><p>Guides & Scouts, 11–15. ${SESSIONS.length} sessions from Candidate to Eagle.</p><span class="btn sm" style="margin-top:1.2rem">Open ${ic("arrow")}</span></a>
+      <a class="book rv" style="--c:#b91111" href="#redbook">${ic("book", "bg")}<span class="ar" lang="ar">الدفتر الأحمر</span><h2>Red Book</h2><p>Pioneers & Rovers, 16–18. Four stages, seven appendices of requirements, each with its points.</p><span class="btn sm" style="margin-top:1.2rem">Open ${ic("arrow")}</span></a>
+    </div><p class="muted">More books can be added here as you share them.</p></div></section>`;
+
+
+  // ---------- Beavers curriculum (منهاج فرع القنادس, Arabic as printed) ----------
+  const BB = window.BEAVERBOOK, BB_C = "#da6bff";
+  const bbKey = (st, n) => `lg-bb-${st}-${n}`;
+  const bbItems = (s) => s.areas.flatMap((ar) => ar.items);
+  const bbDone = (s) => bbItems(s).filter((it) => store.get(bbKey(s.id, it.n)) === "1").length;
+  function beaverbook() {
+    if (!BB) return pageHead({ eyebrow: "فرع القنادس", title: "منهاج القنادس", text: "جاري التحضير…", rtl: true, accent: BB_C, crumb: ["#books", "البرامج"] });
+    const block = (b) => b.k === "h" ? `<h3>${esc(b.t)}</h3>` : b.k === "li" ? `<li>${esc(b.t)}</li>` : b.k === "say" ? `<p class="say">${b.who ? `<b>${esc(b.who)}:</b> ` : ""}${esc(b.t)}</p>` : `<p>${esc(b.t)}</p>`;
+    const prose = (bs) => { let h = "", ul = false; bs.forEach((b) => { if (b.k === "li" && !ul) { h += `<ul class="clean">`; ul = true; } if (b.k !== "li" && ul) { h += "</ul>"; ul = false; } h += block(b); }); return h + (ul ? "</ul>" : ""); };
+    const series = {}; (BB.badges || []).forEach((b) => (series[b.series || "الشارات"] = series[b.series || "الشارات"] || []).push(b));
+    return pageHead({ eyebrow: `${BB.publisher} · ${BB.date || ""}`, title: BB.title, text: `فرع القنادس: ${arNum(BB.chapters.length)} فصول، ${arNum(BB.stages.length)} مراحل بمطالبها، و${arNum((BB.badges || []).length)} شارة ووسام. أشّر على كل مطلب يُنجزه القندس.`, icon: "paw", accent: BB_C, rtl: true, crumb: ["#books", "البرامج"] }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap">
+        <div class="lg-jump">${BB.chapters.map((c, i) => `<a class="rv" href="#bb-${c.id}" style="--c:${FUN[i % FUN.length]}"><span class="ico-badge">${ic(c.icon || "book")}</span><b>${esc(c.title)}</b></a>`).join("")}</div>
+        ${BB.stages.length ? `<h2 class="yb-h" style="--yb:${BB_C}">${ic("map")}طريق القندس</h2>
+        <div class="yb-path bb">${BB.stages.map((s, i) => `<a class="yb-step rv" href="#bbs-${s.id}"><span class="yb-dot">${ic(["paw", "tree", "drop", "sun", "star", "award"][i] || "star")}</span><b>${esc(s.name)}</b><small><span data-bb-count="${s.id}">${arNum(bbDone(s))}</span> / ${arNum(bbItems(s).length)}</small></a>`).join("")}</div>
+        ${BB.stages.map((s, i) => { const tot = bbItems(s).length, done = bbDone(s);
+          return `<div class="yb-stage bb rv" id="bbs-${s.id}"><div class="yb-stage-head"><span class="yb-letter">${s.letter && s.letter.length <= 2 ? esc(s.letter) : arNum(i + 1)}</span><div><h2>${esc(s.name)}</h2><div class="yb-bar"><i id="bb-bar-${s.id}" style="width:${tot ? done / tot * 100 : 0}%"></i></div></div></div>
+            <div class="yb-areas">${s.areas.map((ar) => `<div class="yb-area">${s.areas.length > 1 || ar.name !== s.name ? `<h3><span class="fun-badge" style="--k:${hue(ar.name)}">${ic(iconFor(ar.name) || "spark")}</span>${esc(ar.name)}</h3>` : ""}
+              <div class="checklist">${ar.items.map((it) => `<label><input type="checkbox" data-bb="${esc(s.id)}" data-n="${it.n}"><span><b class="yb-n">${arNum(it.n)}</b> ${esc(it.text)}</span></label>`).join("")}</div></div>`).join("")}</div></div>`; }).join("")}` : ""}
+        ${BB.chapters.map((c, i) => `<div class="yb-stage bb rv" id="bb-${c.id}"><div class="yb-stage-head"><span class="yb-letter" style="background:${FUN[i % FUN.length]};color:#fff">${ic(c.icon || "book")}</span><div><h2>${esc(c.title)}</h2></div></div><div class="prose">${prose(c.blocks || [])}</div></div>`).join("")}
+        ${Object.keys(series).length ? `<h2 class="yb-h" style="margin-top:3rem">${ic("award")}الشارات والأوسمة</h2>` : ""}
+        ${Object.entries(series).map(([name, list]) => `<h3 class="yb-series"><span class="fun-badge" style="--k:${hue(name)}">${ic("award")}</span>${esc(name)} <small>${arNum(list.length)}</small></h3>
+          <div class="yb-badges">${list.map((b) => `<details class="yb-badge rv" style="--k:${hue(b.name)}"><summary><span class="yb-medal">${ic(iconFor(b.name) || "award")}</span><b>${esc(b.name)}</b></summary><ul class="clean">${(b.items || []).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></details>`).join("")}</div>`).join("")}
+      </div></section>`;
+  }
+
+  // ---------- Badges book (دفتر الأوسمة, Green section, Arabic as printed) ----------
+  const BDG = window.BADGEBOOK, BDG_C = "#26a44f";
+  const BDG_ALL = BDG ? BDG.groups.flatMap((g) => g.badges.map((b) => Object.assign({ group: g }, b))) : [];
+  const BDG_COL = [[/الأخضر الغامق/, "#1f6b35"], [/الأحمر الغامق/, "#8f1d1d"], [/الأزرق الغامق/, "#1d3f8f"], [/الأصفر الغامق/, "#b8860b"], [/الأصفر/, "#d9b300"], [/الأحمر/, "#e5484d"], [/الأزرق الفاتح/, "#3a9fd8"]];
+  const bdgColor = (b) => { const l = b.level || ""; for (const [r, c] of BDG_COL) if (r.test(l)) return c; return /الرائد/.test(b.group.name) ? "#c28a00" : "#14342a"; };
+  const bdgKey = (id, n) => `lg-bdg-${id}-${n}`;
+  const bdgDone = (b) => b.items.filter((_, n) => store.get(bdgKey(b.id, n)) === "1").length;
+  const bdgEarned = (b) => b.items.length > 0 && bdgDone(b) === b.items.length;
+  const bdgIcon = (b) => iconFor(b.name + " " + b.items.join(" ")) || b.group.icon || "award";
+  const medal = (b) => { const d = bdgDone(b), t = b.items.length || 1, k = bdgColor(b);
+    return `<button type="button" class="bdg ${bdgEarned(b) ? "earned" : ""}" data-bdg-open="${esc(b.id)}" style="--k:${k};--p:${d / t * 360}deg" aria-label="${esc(b.name)}">
+      <span class="bdg-ring"><span class="bdg-face">${ic(bdgIcon(b))}</span></span><b>${esc(b.name)}</b>
+      <span class="bdg-count" data-bdg-count="${esc(b.id)}">${arNum(d)} من ${arNum(b.items.length)}</span></button>`; };
+  const sash = () => { const e = BDG_ALL.filter(bdgEarned);
+    return `<div class="sash" id="sash"><div class="sash-band">${e.length ? e.map((b) => `<span class="sash-patch" style="--k:${bdgColor(b)}" title="${esc(b.name)}">${ic(bdgIcon(b))}</span>`).join("") : `<span class="sash-empty">أكمِل مطالب وسام ليظهر هنا على الوشاح</span>`}</div>
+      <div class="sash-txt"><b>${arNum(e.length)}</b><span>من ${arNum(BDG_ALL.length)} وساماً</span></div></div>`; };
+  function badgebook() {
+    if (!BDG) return pageHead({ eyebrow: "فرع المرشدات والكشافة", title: "دفتر الأوسمة", text: "جاري التحضير…", rtl: true, accent: BDG_C, crumb: ["#books", "البرامج"] });
+    const intro = (BDG.intro || []);
+    return pageHead({ eyebrow: `${BDG.publisher} · ${BDG.branch || "فرع المرشدات والكشافة"}`, title: BDG.title || "دفتر الأوسمة", text: `${arNum(BDG_ALL.length)} وساماً في ${arNum(BDG.groups.length)} مجموعات. اضغط على أي وسام لترى مطالبه وأشّر على ما يُنجزه الكشاف: الحلقة تمتلئ، والوسام المكتمل يُخاط على الوشاح.`, icon: "award", accent: BDG_C, rtl: true, crumb: ["#books", "البرامج"] }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap">
+        ${sash()}
+        ${intro.length ? `<details class="annex rv"><summary><span class="ico-badge" style="--c:${BDG_C}">${ic("scroll")}</span><div><h3>عن الأوسمة وطريقة نيلها</h3></div>${ic("back", "chev")}</summary><div class="annex-body prose">${intro.map((x) => x.k === "h" ? `<h3>${esc(x.t)}</h3>` : x.k === "li" ? `<p>• ${esc(x.t)}</p>` : `<p>${esc(x.t)}</p>`).join("")}</div></details>` : ""}
+        <div class="filters"><input id="bdg-q" class="grow" type="search" placeholder="ابحث عن وسام…" aria-label="Find a badge"><div class="seg" id="bdg-show"><button data-bdg-filter="" aria-pressed="true">الكل</button><button data-bdg-filter="go" aria-pressed="false">قيد الإنجاز</button><button data-bdg-filter="done" aria-pressed="false">مكتملة</button></div></div>
+        <div id="bdg-groups">${BDG.groups.map((g) => `<section class="bdg-group" data-group><h2 class="yb-h"><span class="fun-badge" style="--k:${bdgColor(Object.assign({ group: g }, g.badges[0]))}">${ic(g.icon || "award")}</span>${esc(g.name)} <small class="muted">${arNum(g.badges.length)}</small></h2>
+          <div class="bdg-grid">${g.badges.map((b) => medal(Object.assign({ group: g }, b))).join("")}</div></section>`).join("")}</div>
+        <div class="passport" id="bdg-sheet" hidden role="dialog" aria-label="Badge requirements"></div>
+      </div></section>`;
+  }
+  function bdgOpen(id) {
+    const b = BDG_ALL.find((x) => x.id === id), sh = document.getElementById("bdg-sheet"); if (!b || !sh) return;
+    const d = bdgDone(b), t = b.items.length || 1;
+    sh.innerHTML = `<div class="passport-card bdg-card" dir="rtl" lang="ar" style="--k:${bdgColor(b)}"><button class="passport-x" type="button" aria-label="Close" data-bdg-close>${ic("x")}</button>
+      <div class="bdg-hero"><span class="bdg ${bdgEarned(b) ? "earned" : ""} big" style="--k:${bdgColor(b)};--p:${d / t * 360}deg" id="bdg-big"><span class="bdg-ring"><span class="bdg-face">${ic(bdgIcon(b))}</span></span></span>
+      <div><span class="eyebrow" style="color:var(--k)">${esc(b.group.name)}</span><h2>${esc(b.name)}</h2>${b.level ? `<p class="muted bdg-level"><i style="background:var(--k)"></i>${esc(b.level)}</p>` : ""}<div class="yb-bar"><i id="bdg-bar" style="width:${d / t * 100}%;background:var(--k)"></i></div></div></div>
+      <div class="checklist">${b.items.map((x, n) => `<label><input type="checkbox" data-bdg="${esc(b.id)}" data-n="${n}" ${store.get(bdgKey(b.id, n)) === "1" ? "checked" : ""}><span><b class="yb-n">${arNum(n + 1)}</b> ${esc(x)}</span></label>`).join("") || `<p class="muted">لا مطالب مكتوبة لهذا الوسام في الدفتر.</p>`}</div>
+      ${b.note ? `<div class="callout" style="margin-top:1rem">${ic("flag")}<div>${esc(b.note)}</div></div>` : ""}</div>`;
+    sh.hidden = false; sh.querySelector(".passport-card").scrollTop = 0;
+  }
+  function bdgFilter() {
+    const q = (val("bdg-q") || "").trim(), f = (document.querySelector("[data-bdg-filter][aria-pressed=true]") || {}).dataset;
+    const mode = f ? f.bdgFilter : "";
+    document.querySelectorAll("[data-bdg-open]").forEach((el) => { const b = BDG_ALL.find((x) => x.id === el.dataset.bdgOpen), d = bdgDone(b);
+      el.hidden = !((!q || (b.name + " " + b.items.join(" ")).includes(q)) && (!mode || (mode === "done" ? bdgEarned(b) : d > 0 && !bdgEarned(b)))); });
+    document.querySelectorAll("[data-group]").forEach((g) => { g.hidden = !g.querySelector("[data-bdg-open]:not([hidden])"); });
+  }
+
+  // ---------- Resources (LSA portal library, catalogued in Arabic) ----------
+  const RES = window.RESOURCES || [];
+  const RES_LOOK = { gamesv1: ["dice", "#7c5cff"], gamesv2: ["dice", "#e5484d"], pioneering: ["knot", "#c28a00"], "cubs-physical": ["run", "#26a44f"], "cubs-creativity": ["pen", "#f28c38"], "cubs-character": ["star", "#3b4a8f"], "cubs-affective": ["heart", "#e5484d"], "cubs-social": ["users", "#0e9aa7"], "cubs-spiritual": ["sun", "#c9a400"] };
+  const resLook = (r) => RES_LOOK[r.key] || ["book", "#14342a"];
+  const RES_ITEMS = RES.flatMap((r) => r.sections.flatMap((s) => s.items.map((it) => ({ it, r, s }))));
+  const pdfAt = (r, p) => `${r.url}${p ? "#page=" + p : ""}`;
+  const resItemCard = ({ it, r, s }) => { const [i, c] = resLook(r), ico = iconFor(it.name + " " + (it.gist || "")) || i;
+    return `<article class="card res-item" style="--c:${c}" dir="rtl" lang="ar"><div class="card-top"><span class="ico-badge">${ic(ico)}</span><span class="tag gray">${esc(s.title)}</span></div>
+      <h3>${esc(it.name)}</h3>${it.en ? `<small class="muted" dir="ltr" lang="en">${esc(it.en)}</small>` : ""}${it.gist ? `<p>${esc(it.gist)}</p>` : ""}
+      ${it.needs ? `<p class="res-needs">${ic("tool")}<span>${esc(it.needs)}</span></p>` : ""}
+      <div class="meta">${it.players ? `<span class="tag gray">${ic("users")}${esc(it.players)}</span>` : ""}${it.place ? `<span class="tag gray">${ic(/خارج/.test(it.place) ? "tent" : /داخل/.test(it.place) ? "home" : "compass")}${esc(it.place)}</span>` : ""}${it.time ? `<span class="tag gray">${ic("clock")}${esc(it.time)}</span>` : ""}
+      <span style="display:inline-flex;gap:3px;align-items:center;margin-inline-start:auto">${ageDots(it.ages)}</span></div>
+      ${it.page ? `<a class="res-page" href="${esc(pdfAt(r, it.page))}" target="_blank" rel="noopener">${ic("book")}الصفحة ${arNum(it.page)} في الكتاب</a>` : ""}</article>`; };
+  function resources() {
+    const total = RES_ITEMS.length;
+    return pageHead({ eyebrow: "LSA Leaders Portal", title: "مكتبة الموارد", text: `فهرس عربي لكتب قسم الموارد في بوابة القادة: ${arNum(total)} لعبة ونشاط ومشروع. لكل بند ملخّص قصير بكلماتنا ورابط إلى صفحته في الكتاب الأصلي.`, icon: "book", accent: "#0e9aa7", rtl: true }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap">
+        <div class="filters"><input id="res-q" class="grow" type="search" placeholder="ابحث في كل الموارد: اسم لعبة، مهارة، مكان…" aria-label="Search resources"><select id="res-age" aria-label="Age group"><option value="">كل الأعمار</option>${AGES.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select><button class="btn sm" id="res-random">${ic("dice")}Surprise me</button><span class="result-count" id="res-count"></span></div>
+        <div id="res-hits"></div>
+        <div class="grid" id="res-shelf">${RES.map((r) => { const [i, c] = resLook(r), n = r.sections.reduce((a, s) => a + s.items.length, 0);
+          return `<a class="card rv res-book" style="--c:${c}" href="#resource/${r.key}"><div class="card-top"><span class="ico-badge">${ic(i)}</span><span class="tag gray">${arNum(n)} بنداً</span></div><h3>${esc(r.title)}</h3><small class="muted" dir="ltr" lang="en">${esc(r.en || "")}</small><p>${esc(r.about || "")}</p><div class="meta"><span class="tag gray">${ic("pen")}${esc(r.by || "")}</span></div></a>`; }).join("")}</div>
+        <div class="callout" style="margin-top:2rem">${ic("shield")}<div>الكتب الأصلية بالإنكليزية ومحفوظة الحقوق لمؤلفيها، لذلك لا ننقل نصّها هنا: الملخّصات من كتابتنا، والتفاصيل الكاملة في الكتاب عبر رابط الصفحة.</div></div>
+      </div></section>`;
+  }
+  let resSec = "";
+  function resourceDetail(key) {
+    const r = RES.find((x) => x.key === key); if (!r) return notFound();
+    const [i, c] = resLook(r); resSec = "";
+    return pageHead({ eyebrow: r.by || "LSA Leaders Portal", title: r.title, text: r.about, icon: i, accent: c, crumb: ["#resources", "مكتبة الموارد"], rtl: true }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap">
+        <div class="actions" style="margin-bottom:1.2rem"><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">${ic("book")}Open the PDF</a>${saveBtn("res:" + r.key, r.title, "#resource/" + r.key)}</div>
+        <div class="seg res-secs" style="--c:${c}"><button data-ressec="" aria-pressed="true">الكل <small>${arNum(r.sections.reduce((a, s) => a + s.items.length, 0))}</small></button>${r.sections.map((s, n) => `<button data-ressec="${n + 1}" aria-pressed="false">${esc(s.title)} <small>${arNum(s.items.length)}</small></button>`).join("")}</div>
+        <div class="filters"><input id="res-q" class="grow" type="search" placeholder="ابحث في هذا الكتاب…" aria-label="Filter" data-key="${esc(r.key)}"><span class="result-count" id="res-count"></span></div>
+        <div class="grid" id="res-grid"></div></div></section>`;
+  }
+  function drawRes() {
+    const q = (val("res-q") || "").trim().toLowerCase(), age = val("res-age"), grid = document.getElementById("res-grid");
+    const match = (x) => (!age || (x.it.ages || []).includes(age)) && (!q || q.split(/\s+/).every((t) => [x.it.name, x.it.en, x.it.gist, x.it.needs, x.s.title, x.it.place].join(" ").toLowerCase().includes(t)));
+    if (grid) {
+      const key = document.getElementById("res-q").dataset.key, r = RES.find((x) => x.key === key);
+      const list = RES_ITEMS.filter((x) => x.r === r && (!resSec || x.s === r.sections[resSec - 1]) && match(x));
+      grid.innerHTML = list.slice(0, drawRes.n || 60).map(resItemCard).join("") + (list.length > (drawRes.n || 60) ? `<button class="btn ghost" id="res-more" style="grid-column:1/-1;justify-self:center">${ic("plus")}Show more</button>` : "") || `<div class="empty-state">${ic("search")}لا نتائج.</div>`;
+      document.getElementById("res-count").textContent = `${arNum(list.length)} بنداً`;
+      document.querySelectorAll("[data-ressec]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ressec) === String(resSec)));
+      return;
+    }
+    const hits = document.getElementById("res-hits"), shelf = document.getElementById("res-shelf"); if (!hits) return;
+    if (!q && !age) { hits.innerHTML = ""; shelf.hidden = false; document.getElementById("res-count").textContent = ""; return; }
+    const list = RES_ITEMS.filter(match); shelf.hidden = true;
+    hits.innerHTML = `<div class="grid reveal-anim">${list.slice(0, drawRes.n || 60).map(resItemCard).join("")}</div>${list.length > (drawRes.n || 60) ? `<p style="text-align:center"><button class="btn ghost" id="res-more">${ic("plus")}Show more</button></p>` : ""}` || "";
+    if (!list.length) hits.innerHTML = `<div class="empty-state">${ic("search")}لا نتائج.</div>`;
+    document.getElementById("res-count").textContent = `${arNum(list.length)} بنداً`;
+  }
+
+  // ---------- Leader's Guide (LSA Leaders Portal, Arabic) ----------
+  const LG = window.LEADERS_GUIDE || { sections: [] };
+  const LG_PAGES = LG.sections.flatMap((s) => s.pages.map((p) => Object.assign(p, { sec: s })));
+  const LG_ICON = { foundations: "compass", rules: "shield", ceremonies: "flag", group: "team", beavers: "leaf", cubs: "moon", scouts: "compass", rovers: "flame", technical: "knot" };
+  const lgColor = (s) => (s.age && AGE[s.age] ? AGE[s.age].color : { foundations: "#14342a", rules: "#3b4a8f", ceremonies: "#e47534", group: "#c28a00", technical: "#0e9aa7" }[s.key] || "#14342a");
+  const AR_COL = { "أخضر": "#2e8b3d", "أخضر قاتم": "#1d5a2a", "أسود": "#1b1b1b", "أزرق سماوي": "#7cc6f2", "عنابي": "#7b1e3a", "برتقالي": "#f28c38", "رمادي": "#9a9a9a", "أحمر": "#d42a2a", "أزرق قاتم": "#1f3a7a", "أبيض": "#ffffff", "أزرق": "#2f6fd6", "أصفر": "#f7d417", "بني": "#7a4a22", "زهر": "#f49ac1", "بني قاتم": "#4a2a12", "أسمر": "#9c6b3c", "كاكي": "#b5a46a", "كحلي": "#14234d" };
+  const MORSE = { A: ".-", B: "-...", C: "-.-.", D: "-..", E: ".", F: "..-.", G: "--.", H: "....", I: "..", J: ".---", K: "-.-", L: ".-..", M: "--", N: "-.", O: "---", P: ".--.", Q: "--.-", R: ".-.", S: "...", T: "-", U: "..-", V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--..", 1: ".----", 2: "..---", 3: "...--", 4: "....-", 5: ".....", 6: "-....", 7: "--...", 8: "---..", 9: "----.", 0: "-----" };
+  const toMorse = (s) => s.toUpperCase().split("").map((c) => (c === " " ? "/" : MORSE[c] || "")).filter(Boolean).join(" ");
+  const lgCard = (p) => `<a class="card" style="--c:${lgColor(p.sec)}" href="#guide/${p.id}" dir="rtl" lang="ar">${ic("arrow", "go")}<span class="num">${esc(p.sec.ar)}</span><h3>${esc(p.title)}</h3><p>${esc((p.blocks.find((b) => b.k !== "h") || { t: p.patrols ? "جدول أسماء الطلائع وألوان شارات الكتف" : p.morse ? "جدول المورس مع مترجم تفاعلي" : "" }).t.slice(0, 140))}</p></a>`;
+  function guide() {
+    return pageHead({ eyebrow: "بوابة القادة · جمعية الكشاف اللبناني", title: "دليل القائد", text: `${arNum(LG_PAGES.length)} صفحة من دليل القائد على بوابة القادة: تاريخ الحركة، الأنظمة، المراسم لكل فرع، والتعليمات التقنية.`, icon: "shield", accent: "#e47534", rtl: true }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap">
+        <div class="lg-jump rv">${LG.sections.map((s) => `<a href="#guide/s-${s.key}" style="--c:${lgColor(s)}">${ic(LG_ICON[s.key] || "book")}<span>${esc(s.ar)}<small>${arNum(s.pages.length)} صفحات</small></span></a>`).join("")}</div>
+        ${LG.sections.map((s) => `<div class="lg-sec" id="lgs-${s.key}"><div class="section-head"><div><span class="eyebrow" style="color:${lgColor(s)}">${ic(LG_ICON[s.key] || "book")}${esc(s.en)}</span><h2>${esc(s.ar)}</h2></div>${s.age ? `<a class="btn ghost sm" href="#age/${s.age}">${esc(AGE[s.age].name)} ${ic("arrow")}</a>` : ""}</div>
+          <div class="grid">${s.pages.map((p) => lgCard(p).replace('class="card', 'class="rv card')).join("")}</div></div>`).join("")}
+        <p class="muted">المصدر: دليل القائد على <a href="${esc(LG.source)}" target="_blank" rel="noopener">بوابة قادة جمعية الكشاف اللبناني</a> (يتطلب تسجيل الدخول).</p>
+      </div></section>`;
+  }
+  function guideDetail(id) {
+    if (id && id.startsWith("s-")) { setTimeout(() => { const el = document.getElementById("lgs-" + id.slice(2)); if (el) el.scrollIntoView({ behavior: "smooth" }); }, 60); return guide(); }
+    const p = LG_PAGES.find((x) => x.id === id); if (!p) return notFound();
+    const i = LG_PAGES.indexOf(p), prev = LG_PAGES[i - 1], next = LG_PAGES[i + 1], c = lgColor(p.sec);
+    let body = "", list = [];
+    const flush = () => { if (list.length) { body += `<ul class="steps">${list.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`; list = []; } };
+    p.blocks.forEach((b) => {
+      if (b.k === "li") { list.push(b.t.replace(/^(\d+|[١-٩]+)\s*[-.)]\s*/, "")); return; }
+      flush();
+      if (b.k === "h") body += `<h3>${esc(b.t)}</h3>`;
+      else if (b.k === "say") body += `<p class="say"><b style="color:${c}">${esc(b.who)}</b>${esc(b.t)}</p>`;
+      else body += `<p>${esc(b.t)}</p>`;
+    });
+    flush();
+    if (p.portalOnly) body += `<div class="callout">${ic("book")}<div>هذه الصفحة منشورة على البوابة كملف (PDF) مع صور. افتحها من <a href="${esc(LG.source)}" target="_blank" rel="noopener">دليل القائد على بوابة القادة</a>.</div></div>`;
+    if (p.morse) body += `<p>إشارات المورس الدولية للحروف اللاتينية والأرقام. النقطة (.) إشارة قصيرة، والشرطة (-) إشارة طويلة بثلاثة أضعافها.</p>
+      <div class="morse-try"><label for="morse-in">جرّب: اكتب كلمة بالحروف اللاتينية</label><input id="morse-in" dir="ltr" maxlength="40" placeholder="SAIDA" autocomplete="off"><output id="morse-out" dir="ltr">${toMorse("SAIDA")}</output></div>
+      <div class="morse-grid" dir="ltr">${Object.entries(MORSE).map(([k, v]) => `<div><b>${k}</b><span>${v.replace(/\./g, "•").replace(/-/g, "—")}</span></div>`).join("")}</div>`;
+    if (p.patrols) body += `<div class="table-wrap"><table class="plan-table patrols"><thead><tr><th>الاسم</th><th>اللون الأول</th><th>اللون الثاني</th><th>الشارة</th></tr></thead><tbody>${p.patrols.map(([n, a, b]) => `<tr><td><b>${esc(n)}</b></td><td>${esc(a)}</td><td>${esc(b)}</td><td><span class="ribbon" style="--a:${AR_COL[a] || "#ccc"};--b:${AR_COL[b] || "#ccc"}"></span></td></tr>`).join("")}</tbody></table></div>`;
+    return pageHead({ eyebrow: p.sec.ar, title: p.title, text: p.motto || "", icon: LG_ICON[p.sec.key] || "book", accent: c, rtl: true, crumb: ["#guide", "دليل القائد"] }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap"><div class="detail">
+        <article class="prose lg-body">${body}</article>
+        <aside><div class="panel"><div class="actions" style="margin:0 0 1rem"><button class="btn sm" data-save="lg:${p.id}" data-title="${esc(p.title)}" data-href="#guide/${p.id}" aria-pressed="${isSaved("lg:" + p.id)}">${ic("bookmark")}<span>${isSaved("lg:" + p.id) ? "محفوظة" : "حفظ"}</span></button><button class="btn ghost sm" data-print>${ic("print")}طباعة</button></div>
+          <h4>${esc(p.sec.ar)}</h4><ul class="lg-toc">${p.sec.pages.map((x) => `<li><a href="#guide/${x.id}"${x === p ? ' aria-current="page"' : ""}>${esc(x.title)}</a></li>`).join("")}</ul>
+          ${p.sec.age ? `<a class="btn ghost sm" style="margin-top:.8rem" href="#age/${p.sec.age}">${esc(AGE[p.sec.age].name)} ${ic("arrow")}</a>` : ""}</div></aside>
+      </div>
+      <div class="pager">${prev ? `<a href="#guide/${prev.id}">${ic("arrow")}<span><small>السابق</small>${esc(prev.title)}</span></a>` : "<span></span>"}${next ? `<a href="#guide/${next.id}"><span><small>التالي</small>${esc(next.title)}</span>${ic("back")}</a>` : ""}</div>
+      </div></section>`;
+  }
+
+
+  // ---------- Yellow Book (Cubs) ----------
+  const YB = window.YELLOWBOOK || null;
+  const YB_C = "#c9a400", YB_STAGE_ICON = ["paw", "paw", "spark", "star", "star"];
+  const AREA_ICON = { "الغابة": "tree", "الكشفية": "compass", "الصحة": "plus", "وطنيات": "globe", "الوطنيات": "globe", "الفنون": "pen" };
+  const SERIES_ICON = { "سلسلة الخلق": "leaf", "سلسلة الفنون": "pen", "سلسلة الخدمة": "heart", "سلسلة الرياضة": "run" };
+  const ybKey = (st, n) => `lg-yb-${st}-${n}`;
+  const ybDone = (s) => s.areas.reduce((a, ar) => a + ar.items.filter((it) => store.get(ybKey(s.id, it.n)) === "1").length, 0);
+  const ybTotal = (s) => s.areas.reduce((a, ar) => a + ar.items.length, 0);
+  function yellowbook() {
+    if (!YB) return notFound();
+    const lines = (l) => l.map((x) => `<li>${esc(x)}</li>`).join("");
+    const intro = (YB.intro || []).filter((x) => x.lines && x.lines.length && !/السجل|أسماء القادة|المدرسة/.test(x.heading));
+    const series = {}; (YB.annexes || []).forEach((a) => { if (a.series) (series[a.series] = series[a.series] || []).push(a); });
+    const rules = (YB.annexes || []).find((a) => !a.series && /أوسمة/.test(a.heading));
+    return pageHead({ eyebrow: YB.branch, title: "الدفتر الأصفر", text: `${YB.title}. ${arNum(YB.stages.length)} مراحل من المرشح إلى النجمة الثانية، و${arNum((YB.annexes || []).filter((a) => a.series).length)} وسام هواية. أشّر على كل مطلب يُنجزه الجرموز.`, icon: "paw", accent: YB_C, rtl: true, crumb: ["#books", "البرامج"] }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap">
+        <div class="yb-intro">${intro.map((x, i) => `<div class="yb-card rv" style="--k:${FUN[i % FUN.length]}"><h3>${esc(x.heading)}</h3><ul class="clean">${lines(x.lines)}</ul></div>`).join("")}</div>
+        <h2 class="yb-h">${ic("map")}طريق الجرموز</h2>
+        <div class="yb-path">${YB.stages.map((s, i) => `<a class="yb-step rv" href="#yb-${s.id}" style="--d:${i * 0.08}s"><span class="yb-dot">${ic(YB_STAGE_ICON[i] || "star")}</span><b>${esc(s.name)}</b><small><span data-yb-count="${s.id}">${arNum(ybDone(s))}</span> / ${arNum(ybTotal(s))}</small></a>`).join("")}</div>
+        ${YB.stages.map((s, i) => { const tot = ybTotal(s), done = ybDone(s);
+          return `<div class="yb-stage rv" id="yb-${s.id}"><div class="yb-stage-head"><span class="yb-letter">${esc(s.letter || arNum(i + 1))}</span><div><h2>${esc(s.name)}</h2><div class="yb-bar"><i id="yb-bar-${s.id}" style="width:${tot ? done / tot * 100 : 0}%"></i></div></div></div>
+            <div class="yb-areas">${s.areas.map((ar) => `<div class="yb-area"><h3><span class="fun-badge" style="--k:${hue(ar.name)}">${ic(AREA_ICON[ar.name] || "spark")}</span>${esc(ar.name)}</h3>
+              <div class="checklist">${ar.items.map((it) => `<label><input type="checkbox" data-yb="${s.id}" data-n="${it.n}"><span><b class="yb-n">${arNum(it.n)}</b> ${esc(it.text)}</span></label>`).join("")}</div></div>`).join("")}</div>
+            ${(s.extras || []).map((x) => `<details class="annex"><summary><span class="ico-badge" style="--c:${YB_C}">${ic(iconFor(x.heading) || "book")}</span><div><h3>${esc(x.heading)}</h3></div>${ic("back", "chev")}</summary><div class="annex-body"><ul class="clean">${lines(x.lines || [])}</ul></div></details>`).join("")}
+            ${s.message ? `<div class="callout green">${ic("smile")}<div>${esc(s.message)}</div></div>` : ""}
+            ${s.signoff ? `<p class="muted yb-sign">${ic("pen")}${esc(s.signoff)} ............ &nbsp; التاريخ ............</p>` : ""}</div>`; }).join("")}
+        <h2 class="yb-h" style="margin-top:3rem">${ic("award")}أوسمة الهواية</h2>
+        ${rules ? `<div class="callout">${ic("award")}<div>${rules.lines.map(esc).join("<br>")}</div></div>` : ""}
+        ${Object.entries(series).map(([name, list]) => `<h3 class="yb-series"><span class="fun-badge" style="--k:${hue(name)}">${ic(SERIES_ICON[name] || "award")}</span>${esc(name)} <small>${arNum(list.length)} أوسمة</small></h3>
+          <div class="yb-badges">${list.map((a) => `<details class="yb-badge rv" style="--k:${hue(a.heading)}"><summary><span class="yb-medal">${ic(iconFor(a.heading) || SERIES_ICON[name] || "award")}</span><b>${esc(a.heading)}</b></summary><ul class="clean">${lines(a.lines)}</ul></details>`).join("")}</div>`).join("")}
+        <p class="muted" style="margin-top:2rem">${esc(YB.publisher || "")} · ${esc(YB.note || "")}</p>
+      </div></section>`;
+  }
+
+  let gbLevel = "All";
+  function greenbook() {
+    const lv = LV(gbLevel);
+    const list = SESSIONS.filter((s) => gbLevel === "All" || s.level === gbLevel);
+    return pageHead({ eyebrow: "فرع المرشدات والكشافة", title: "الدفتر الأخضر", text: `${arNum(SESSIONS.length)} جلسة تغطي مطالب الدفتر الأخضر من المرشح إلى النسر. كل جلسة تنتهي ببنود يوقّعها القائد.`, icon: "book", accent: "#26a44f", rtl: true, crumb: ["#books", "البرامج"] }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap">
+        <a class="bdg-promo rv" href="#badgebook"><span class="bdg-promo-medals">${["award","star","knot","compass"].map((i, n) => `<i style="--n:${n}">${ic(i)}</i>`).join("")}</span><div><b>دفتر الأوسمة</b><span>كل الأوسمة التي يمكن للكشاف أن ينالها ويخيطها على لباسه، مع متتبّع للإنجاز.</span></div>${ic("arrow")}</a>
+        <div class="levels" role="group" aria-label="المرحلة">
+          <button class="level" data-level="All" aria-pressed="${gbLevel === "All"}"><b>كل المراحل</b><small>${arNum(SESSIONS.length)} جلسة</small></button>
+          ${LEVELS.map((l) => `<button class="level" data-level="${esc(l.id)}" aria-pressed="${gbLevel === l.id}"><b>${esc(l.ar)}</b><small>${esc(l.sessions)}</small></button>`).join("")}
+        </div>
+        ${lv ? `<div class="callout green">${ic("flag")}<div><b>${esc(lv.ar)}</b> · ${esc(lv.about)}<br><b>${esc(lv.lead)}:</b> ${esc(lv.leadText)}</div></div>`
+          : `<div class="principles">${(window.GB_PRINCIPLES || []).map(([t, d]) => `<div class="panel rv"><h3>${esc(t)}</h3><p class="muted" style="margin:0">${esc(d)}</p></div>`).join("")}</div>`}
+        <div class="grid">${list.map((s) => sessionCard(s).replace('class="card', 'class="rv card')).join("") || `<div class="empty-state">${ic("book")}<p>جاري التحضير…</p></div>`}</div>
+      </div></section>`;
+  }
+
+  function sessionDetail(id) {
+    const s = SESSIONS.find((x) => x.id === id); if (!s) return notFound();
+    const i = SESSIONS.indexOf(s), prev = SESSIONS[i - 1], next = SESSIONS[i + 1], lv = LV(s.level);
+    const total = s.flow.reduce((n, f) => n + (f.min || 0), 0);
+    const done = s.signoff.filter((x, n) => store.get(`lg-check-${s.id}-${n}`) === "1").length;
+    return pageHead({ eyebrow: `الجلسة ${arNum(s.num)} · ${lvName(s.level)}${s.group ? " · " + s.group : ""}`, title: s.title, text: s.goal, icon: "book", accent: "#26a44f", rtl: true, crumb: ["#greenbook", "الدفتر الأخضر"] }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap detail"><div>
+        <div class="actions" style="margin-bottom:1.2rem">${saveBtn("session:" + s.id, `الجلسة ${arNum(s.num)}: ${s.title}`, "#session/" + s.id, ["حفظ", "محفوظة"])}${printBtn("طباعة")}</div>
+        ${s.outline ? `<div class="callout">${ic("spark")}<div>${esc(window.GB_OUTLINE_NOTE || "")}</div></div>` : ""}
+        <div class="panel rv"><h3>${ic("clock")}سير الجلسة${total ? ` <span class="muted" style="font-size:.9rem">(${arNum(total)} دقيقة)</span>` : ""}</h3>
+          <ol class="flow">${s.flow.map((f) => `<li>${f.min ? `<span class="min">${arNum(f.min)} دقيقة</span>` : ""}<b>${esc(f.title)}</b><p>${esc(f.text)}</p></li>`).join("")}</ol></div>
+        ${s.signoff.length ? `<div class="panel rv"><h3>${ic("check")}التحقق والتوقيع</h3><div class="progress" aria-hidden="true"><span id="so-bar" style="width:${done / s.signoff.length * 100}%"></span></div>
+          <div class="checklist" data-total="${s.signoff.length}">${s.signoff.map((x, n) => `<label><input type="checkbox" data-check="${s.id}-${n}"><span>${esc(x)}</span></label>`).join("")}</div><p class="muted" style="margin:.8rem 0 0;font-size:.88rem">تُحفظ العلامات على هذا الجهاز فقط.</p></div>` : ""}
+        ${s.youth ? `<div class="callout green">${ic("users")}<div><b>القيادة الشبابية:</b> ${esc(s.youth)}</div></div>` : ""}
+        ${s.safety ? `<div class="callout red">${ic("shield")}<div><b>السلامة:</b> ${esc(s.safety)}</div></div>` : ""}
+        <div class="actions" style="justify-content:space-between;margin-top:1.5rem">${prev ? `<a class="btn ghost sm" href="#session/${prev.id}">${ic("arrow")}${arNum(prev.num)}. ${esc(prev.title)}</a>` : "<span></span>"}${next ? `<a class="btn ghost sm" href="#session/${next.id}">${arNum(next.num)}. ${esc(next.title)}${ic("back")}</a>` : ""}</div>
+      </div><aside>
+        <div class="panel"><dl class="facts"><dt>المرحلة</dt><dd>${esc(lvName(s.level))}</dd>${s.group ? `<dt>المجموعة</dt><dd>${esc(s.group)}</dd>` : ""}${s.refs ? `<dt>المرجع</dt><dd>${esc(s.refs)}</dd>` : ""}${s.time || s.duration ? `<dt>الوقت</dt><dd>${esc(s.time || fmtDurAr(s.duration))}</dd>` : ""}${lv ? `<dt>المهارة القيادية</dt><dd>${esc(lv.lead)}</dd>` : ""}</dl></div>
+        ${s.prepare && s.prepare.length ? `<div class="panel"><h3>التحضير المسبق</h3><ul class="clean">${s.prepare.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+        ${s.materials && s.materials.length ? `<div class="panel"><h3>المواد</h3><ul class="clean">${s.materials.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+      </aside></div></section>`;
+  }
+
+  // Red Book: points tracker per requirement, saved on this device
+  const rbKey = (a, g, n) => `lg-rb-${a}-${g}-${n}`;
+  const annexItems = (a) => a.items ? a.items.map((it) => [0, it]) : (a.groups || []).flatMap((g, gi) => g.items.map((it) => [gi + 1, it]));
+  function rbPoints() {
+    let earned = 0;
+    (RB.annexes || []).forEach((a) => annexItems(a).forEach(([g, it]) => { if (store.get(rbKey(a.n, g, it.n)) === "1") earned += +it.pts || 0; }));
+    return earned;
+  }
+  function redbook() {
+    if (!RB || !RB.stages) return pageHead({ eyebrow: "فرع الرائدات والجوالة", title: "الدفتر الأحمر", text: "جاري التحضير…", rtl: true, accent: "#b91111", crumb: ["#books", "البرامج"] });
+    const total = (RB.stages || []).reduce((n, s) => n + (+s.units || 0), 0) || 264;
+    const earned = rbPoints();
+    const itemRow = (a, g, it) => `<label><input type="checkbox" data-rb="${rbKey(a.n, g, it.n)}" data-pts="${+it.pts || 0}"><span><b>${arNum(it.n)}.</b> ${esc(it.text).replace(/\n/g, "<br>")}</span>${it.must ? `<span class="must">إجباري</span>` : ""}${it.sea ? `<span class="tag">بحري</span>` : ""}<span class="pts">${arNum(it.pts)} وحدات</span></label>`;
+    return pageHead({ eyebrow: `${RB.branch || "فرع الرائدات والجوالة"} · ${arNum(RB.ages || "16–18")}`, title: RB.title || "الدفتر الأحمر", text: (RB.aims && RB.aims.length) ? "منهاج الرائدات والجوالة: المراحل والملاحق وكل المطالب مع وحداتها." : "", icon: "book", accent: "#b91111", rtl: true, crumb: ["#books", "البرامج"] }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap">
+        <div class="panel rv" style="margin-bottom:1.5rem"><div class="section-head" style="margin:0 0 .4rem"><h3 style="margin:0">${ic("target")}تقدّم الجوال</h3><b id="rb-earned" style="font-family:var(--display);font-size:1.4rem;color:#b91111">${arNum(earned)} / ${arNum(total)}</b></div>
+          <div class="progress"><span id="rb-bar" style="width:${Math.min(100, earned / total * 100)}%;background:linear-gradient(90deg,#b91111,#e5484d)"></span></div><p class="muted" style="margin:0;font-size:.9rem">علّم المطالب المنجزة في الملاحق أدناه لتُجمع الوحدات. تُحفظ على هذا الجهاز فقط.</p></div>
+        <div class="grid wide" style="margin-bottom:1.5rem">
+          ${RB.aims && RB.aims.length ? `<div class="panel rv"><h3>${ic("flag")}أهداف المنهاج</h3><ul class="clean">${RB.aims.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+          ${RB.outcomes && RB.outcomes.length ? `<div class="panel rv"><h3>${ic("check")}يستطيع الجوال / الرائدة</h3><ul class="clean">${RB.outcomes.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+        </div>
+        ${RB.howItWorks && RB.howItWorks.length ? `<div class="callout">${ic("compass")}<div>${RB.howItWorks.map(esc).join("<br>")}</div></div>` : ""}
+        <h2 style="margin-top:2rem">المراحل</h2>
+        <div class="grid" style="margin-bottom:1rem">${RB.stages.map((s, i) => `<div class="panel rv" style="border-top:5px solid #b91111"><span class="num">${arNum(i + 1)}</span><h3>${esc(s.name)}</h3><p class="muted" style="margin:0 0 .6rem">${esc(s.duration)} · <b style="color:#b91111">${arNum(s.units)} وحدة</b></p>${s.breakdown && s.breakdown.length ? `<ul class="clean">${s.breakdown.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : ""}${s.notes && s.notes.length ? `<p class="muted" style="margin:.6rem 0 0;font-size:.9rem">${s.notes.map(esc).join("<br>")}</p>` : ""}</div>`).join("")}</div>
+        ${RB.unitsTable && RB.unitsTable.rows ? `<div class="panel rv" style="overflow-x:auto;margin-bottom:2rem"><table class="plan-table"><thead><tr>${RB.unitsTable.head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${RB.unitsTable.rows.map((r) => `<tr>${r.map((c) => `<td>${esc(c)}</td>`).join("")}</tr>`).join("")}${RB.unitsTable.totalRow ? `<tr style="background:#fdeeee">${RB.unitsTable.totalRow.map((c) => `<td><b>${esc(c)}</b></td>`).join("")}</tr>` : ""}</tbody></table></div>` : ""}
+        <h2>الملاحق والمطالب</h2>
+        ${(RB.annexes || []).slice().sort((a, b) => a.n - b.n).map((a) => { const items = annexItems(a); const sum = items.reduce((n, [, it]) => n + (+it.pts || 0), 0);
+          return `<details class="annex rv"><summary><span class="ico-badge" style="--c:#b91111">${arNum(a.n)}</span><div><h3>${esc(a.title)}</h3><span class="mini">${arNum(items.length)} مطلباً · ${arNum(sum)} وحدة</span></div>${ic("back", "chev")}</summary><div class="annex-body">
+            ${a.intro ? `<p class="muted">${esc(a.intro)}</p>` : ""}
+            ${a.items ? `<div class="checklist">${a.items.map((it) => itemRow(a, 0, it)).join("")}</div>` : (a.groups || []).map((g, gi) => `<h3 style="margin:1.2rem 0 .4rem">${esc(g.title)}</h3><div class="checklist">${g.items.map((it) => itemRow(a, gi + 1, it)).join("")}</div>`).join("")}
+          </div></details>`; }).join("")}
+      </div></section>`;
+  }
+
+  // ---------- games ----------
+  const gf = { cat: "", age: "", space: "", q: "" };
+  function games() {
+    return pageHead({ eyebrow: "لعب بهدف", title: "الألعاب", text: `${arNum(GAMES.length)} لعبة في ${arNum(CATS.length)} فئات، ولكل لعبة تغيير يجعلها جديدة.`, icon: "dice", accent: "#7c5cff", rtl: true }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap">
+      <div class="cats" role="group" aria-label="Categories">
+        <button class="cat" style="--c:#14342a" data-cat="" aria-pressed="${!gf.cat}"><span class="ico-badge">${ic("dice")}</span><b>كل الألعاب</b><small>${arNum(GAMES.length)}</small></button>
+        ${CATS.map((c) => `<button class="cat" style="--c:${c.c}" data-cat="${esc(c.id)}" aria-pressed="${gf.cat === c.id}"><span class="ico-badge">${ic(c.icon)}</span><b>${esc(c.name)}</b><small>${arNum(GAMES.filter((g) => g.type === c.id).length)} ألعاب</small></button>`).join("")}
+      </div>
+      <div id="cat-intro"></div>
+      <div class="filters"><input id="gf-q" class="grow" type="search" placeholder="ابحث بالاسم أو المهارة…" value="${esc(gf.q)}" aria-label="Filter games">
+        <select id="gf-age" aria-label="Age group"><option value="">كل الأعمار</option>${AGES.map((a) => `<option value="${a.id}" ${gf.age === a.id ? "selected" : ""}>${esc(a.name)}</option>`).join("")}</select>
+        <select id="gf-space" aria-label="Where"><option value="">أي مكان</option><option value="indoor" ${gf.space === "indoor" ? "selected" : ""}>في الداخل</option><option value="outdoor" ${gf.space === "outdoor" ? "selected" : ""}>في الخارج</option></select>
+        <button class="btn sm" id="gf-random">${ic("dice")}Surprise me</button><span class="result-count" id="gf-count"></span></div>
+      <div class="grid" id="game-grid"></div></div></section>`;
+  }
+  const filteredGames = () => { const q = gf.q.toLowerCase(); return GAMES.filter((g) => (!gf.cat || g.type === gf.cat) && (!gf.age || g.ages.includes(gf.age)) && (!gf.space || (gf.space === "indoor" ? g.space !== "outdoor" : g.space !== "indoor")) && (!q || (g.title + " " + g.learn + " " + g.how.join(" ")).toLowerCase().includes(q))); };
+  function drawGames() {
+    const grid = document.getElementById("game-grid"); if (!grid) return;
+    const list = filteredGames(), c = CAT[gf.cat];
+    document.getElementById("cat-intro").innerHTML = c ? `<div class="cat-intro" style="--c:${c.c}"><span class="ico-badge">${ic(c.icon)}</span><p><b>${esc(c.name)}.</b> ${esc(c.text)}</p></div>` : "";
+    grid.innerHTML = list.map(gameCard).join("") || `<div class="empty-state">${ic("search")}لا توجد ألعاب مطابقة. خفّف الفلاتر.</div>`;
+    grid.classList.remove("reveal-anim"); void grid.offsetWidth; grid.classList.add("reveal-anim");
+    document.getElementById("gf-count").textContent = `${arNum(list.length)} لعبة`;
+    document.querySelectorAll(".cat").forEach((b) => b.setAttribute("aria-pressed", b.dataset.cat === gf.cat));
+  }
+
+  function gameDetail(id) {
+    const g = GAMES.find((x) => x.id === id); if (!g) return notFound();
+    const c = CAT[g.type] || CATS[0];
+    const similar = GAMES.filter((x) => x.id !== g.id && x.type === g.type).slice(0, 3);
+    return pageHead({ eyebrow: c.name, title: g.title, text: g.learn, icon: c.icon, accent: c.c, crumb: ["#games", "الألعاب"], rtl: true }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap detail"><div>
+        <div class="actions" style="margin-bottom:1.2rem">${saveBtn("game:" + g.id, g.title, "#game/" + g.id)}${printBtn()}<a class="btn ghost sm" href="#lab/remix?game=${g.id}">${ic("shuffle")}Remix this game</a></div>
+        <div class="panel rv"><h3>طريقة اللعب</h3><ol class="steps">${g.how.map((x) => `<li><span>${esc(x)}</span></li>`).join("")}</ol></div>
+        <div class="callout rv">${ic("shuffle")}<div><b>تغيير ممتع:</b> ${esc(g.twist)}</div></div>
+        <div class="callout green rv">${ic("target")}<div><b>ماذا يتعلّمون:</b> ${esc(g.learn)}</div></div>
+        ${similar.length ? `<h3 style="margin-top:2rem">المزيد من ${esc(c.name)}</h3><div class="grid">${similar.map(gameCard).join("")}</div>` : ""}
+      </div><aside>
+        <div class="panel timer" style="--c:${c.c}"><h3 style="justify-content:center">${ic("clock")}مؤقّت اللعبة</h3><div class="timer-face" id="t-face">${g.time}:00</div><div class="timer-ring"><span id="t-bar" style="background:${c.c}"></span></div>
+          <div class="actions" style="justify-content:center"><button class="btn sm" id="t-go" data-min="${g.time}">${ic("play")}Start</button><button class="btn ghost sm" id="t-reset">${ic("reset")}Reset</button></div></div>
+        <div class="panel"><dl class="facts"><dt>الوقت</dt><dd>${esc(g.timeAr || arNum(g.time) + " د")}</dd><dt>اللاعبون</dt><dd>${esc(g.players)}</dd><dt>المكان</dt><dd>${esc(g.spaceAr || g.space)}</dd><dt>المواد</dt><dd>${esc(g.materials)}</dd></dl>
+          <div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.35rem">${g.ages.map((x) => AGE[x] ? `<a class="tag" style="background:${AGE[x].color};color:${AGE[x].ink};text-decoration:none" href="#age/${x}">${esc(AGE[x].name)}</a>` : "").join("")}</div></div>
+      </aside></div></section>`;
+  }
+
+  // game timer
+  const timer = { left: 0, total: 0, id: null };
+  function tick() {
+    timer.left = Math.max(0, timer.left - 1);
+    const f = document.getElementById("t-face"), b = document.getElementById("t-bar");
+    if (!f) { clearInterval(timer.id); timer.id = null; return; }
+    f.textContent = `${Math.floor(timer.left / 60)}:${String(timer.left % 60).padStart(2, "0")}`;
+    b.style.width = (timer.left / timer.total * 100) + "%";
+    if (!timer.left) { clearInterval(timer.id); timer.id = null; f.classList.add("done"); whistle(); const go = document.getElementById("t-go"); go.innerHTML = ic("play") + "Start"; toast("انتهى الوقت!", "clock"); }
+  }
+  function whistle() { try { const A = new (window.AudioContext || window.webkitAudioContext)(); [0, .35].forEach((t) => { const o = A.createOscillator(), g = A.createGain(); o.frequency.value = 2200; o.connect(g); g.connect(A.destination); g.gain.setValueAtTime(.15, A.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, A.currentTime + t + .3); o.start(A.currentTime + t); o.stop(A.currentTime + t + .3); }); } catch (e) {} }
+
+  // ---------- songs ----------
+  let songType = "All";
+  function songs() {
+    const types = ["All", ...new Set(SONGS.map((s) => s.type))];
+    const list = SONGS.filter((s) => songType === "All" || s.type === songType);
+    return pageHead({ eyebrow: "Circle, campfire and closing", title: "Songs & yells", text: "Traditional songs, troop yells and originals written for this guide.", icon: "music", accent: "#0e9aa7" }) +
+      `<section class="section"><div class="wrap"><div class="filters"><div class="seg">${types.map((t) => `<button data-songtype="${esc(t)}" aria-pressed="${songType === t}">${esc(t)}</button>`).join("")}</div><span class="result-count">${list.length} songs</span></div>
+      <div class="grid reveal-anim">${list.map(songCard).join("")}</div></div></section>`;
+  }
+  function songDetail(id) {
+    const s = SONGS.find((x) => x.id === id); if (!s) return notFound();
+    return pageHead({ eyebrow: `${s.type} · ${s.origin}`, title: s.title, icon: s.type === "Yell" ? "mic" : "music", accent: "#0e9aa7", crumb: ["#songs", "Songs & yells"] }) +
+      `<section class="section"><div class="wrap detail"><div>
+        <div class="actions" style="margin-bottom:1.2rem">${saveBtn("song:" + s.id, s.title, "#song/" + s.id)}${printBtn()}</div>
+        <div class="lyrics rv">${esc(s.lyrics)}</div>
+        ${s.actions ? `<div class="callout rv">${ic("hand")}<div><b>How to lead it:</b> ${esc(s.actions)}</div></div>` : ""}
+      </div><aside><div class="panel"><dl class="facts"><dt>Type</dt><dd>${esc(s.type)}</dd><dt>Origin</dt><dd>${esc(s.origin)}</dd></dl><div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.35rem">${s.ages.map((x) => AGE[x] ? `<a class="tag" style="background:${AGE[x].color};color:${AGE[x].ink};text-decoration:none" href="#age/${x}">${esc(AGE[x].name)}</a>` : "").join("")}</div></div></aside></div></section>`;
+  }
+
+  // ---------- toolkit ----------
+  const toolkit = () => pageHead({ eyebrow: "للقادة", title: "عدّة القائد", text: "أدلة قصيرة وعملية لإدارة الاجتماعات وقيادة الطلائع والحفاظ على سلامة الجميع والاهتمام بنفسك.", icon: "tool", accent: "#f28c38", rtl: true }) +
+    `<section class="section" dir="rtl" lang="ar"><div class="wrap"><div class="grid">${TOOLS.map((t) => toolCard(t).replace('class="card', 'class="rv card')).join("")}</div></div></section>`;
+  function toolDetail(id) {
+    const t = TOOLS.find((x) => x.id === id); if (!t) return notFound();
+    return pageHead({ eyebrow: t.tag, title: t.title, text: t.intro, icon: "tool", accent: "#f28c38", crumb: ["#toolkit", "عدّة القائد"], rtl: true }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap" style="max-width:800px">
+        <div class="actions" style="margin-bottom:1.2rem">${saveBtn("tool:" + t.id, t.title, "#tool/" + t.id)}${printBtn()}</div>
+        <div class="panel rv"><ol class="steps">${t.points.map((p) => `<li><span>${esc(p)}</span></li>`).join("")}</ol></div>
+        <div class="callout green rv">${ic("spark")}<div><b>نصيحة:</b> ${esc(t.tip)}</div></div></div></section>`;
+  }
+
+  // ---------- Idea Lab ----------
+  const LAB = [["meeting", "puzzle", "Meeting builder", "#f28c38", "بنّاء الاجتماع"], ["spark", "dice", "Spark machine", "#7c5cff", "آلة الأفكار"], ["theme", "flag", "Theme night", "#e5484d", "سهرة بموضوع"], ["remix", "shuffle", "Game remixer", "#26a44f", "تجديد لعبة"],
+    ["term", "calendar", "Term planner", "#3b4a8f", "مخطط الفصل"], ["reflect", "chat", "Reflection deck", "#0e9aa7", "بطاقات التأمل"], ["rainy", "umbrella", "Rainy-day rescue", "#5b7fa3", "يوم ماطر"], ["service", "heart", "Service project", "#b91111", "مشروع خدمة"]];
+  let labState = {};
+  const ageOptions = (sel) => AGES.map((a) => `<option value="${a.id}" ${sel === a.id ? "selected" : ""}>${esc(a.name)} (${esc(a.range)})</option>`).join("");
+  function lab(tab, params) {
+    tab = LAB.some((l) => l[0] === tab) ? tab : "meeting";
+    labState = { tab, params };
+    const t = LAB.find((l) => l[0] === tab);
+    const blurb = { meeting: "اختر الوحدة والمدة، واحصل على خطة اجتماع كاملة بالتوقيت: ألعاب، نشيد، فقرة مهارة وسؤال تأمل.", spark: "أدِر الآلة، ثم اضغط على أي بطاقة لتثبيتها وأدِر الباقي.", theme: "عالم قصصي لاجتماع أو مخيم كامل: الفكرة، اللوازم وأسماء الطلائع.", remix: "خذ لعبة يعرفها أفرادك واجعلها جديدة.", term: "حوّل مستوى من الدفتر الأخضر إلى خطة فصل أسبوعاً بأسبوع.", reflect: "اقلب البطاقة لسؤال جديد تختم به اجتماعك.", rainy: "تغيّر الطقس؟ إليك ما تفعله في الداخل الآن.", service: "فكرة مشروع خدمة مجتمعية مع خطوات تخطيطه مع الطليعة." }[tab];
+    return pageHead({ eyebrow: "Idea Lab", title: "مختبر الأفكار", text: "مولّدات تمزج ألعاب الدليل وأناشيده وجلساته وأفكاره في خطط جاهزة لاجتماع الليلة.", icon: "spark", accent: "#f28c38" }) +
+      `<section class="section"><div class="wrap">
+        <div class="lab-tabs" role="tablist">${LAB.map(([id, i, name, c]) => `<button role="tab" style="--c:${c}" data-lab="${id}" aria-selected="${tab === id}"><span class="ico-badge">${ic(i)}</span>${name}</button>`).join("")}</div>
+        <div class="lab-grid" dir="rtl" lang="ar"><div class="panel"><h3><span class="ico-badge" style="--c:${t[3]};width:34px;height:34px">${ic(t[1])}</span>${t[4]}</h3><p class="muted">${blurb}</p>${labControls(tab, params)}</div>
+        <div class="panel out" id="lab-out" aria-live="polite"><div class="empty">${ic(t[1])}<p>اضغط الزر لتوليد فكرة.</p></div></div></div>
+      </div></section>`;
+  }
+  function labControls(tab, p) {
+    const age = (p && p.get("age")) || "scouts";
+    const go = (i, label) => `<button class="btn" data-gen style="width:100%">${ic(i)}${label}</button>`;
+    const ageField = `<label class="field"><span>الوحدة</span><select id="l-age">${ageOptions(age)}</select></label>`;
+    switch (tab) {
+      case "meeting": return `${ageField}<label class="field"><span>المدة</span><select id="l-len"><option value="60">ساعة</option><option value="90">ساعة ونصف</option><option value="120" selected>ساعتان (السبت ٣–٥)</option></select></label>
+        <label class="field"><span>الموضوع</span><select id="l-theme"><option value="random">مفاجأة</option><option value="none">بلا موضوع</option>${IDEAS.themes.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join("")}</select></label>
+        <label class="field"><span>المكان</span><select id="l-space"><option value="">داخلي وخارجي</option><option value="indoor">داخلي فقط</option></select></label>${go("spark", "Build my meeting")}`;
+      case "spark": return go("dice", "Spin");
+      case "theme": return ageField + go("flag", "New theme");
+      case "remix": { const gid = p && p.get("game"); return `<label class="field"><span>اللعبة</span><select id="l-game"><option value="">لعبة عشوائية</option>${CATS.map((c) => `<optgroup label="${esc(c.name)}">${GAMES.filter((g) => g.type === c.id).map((g) => `<option value="${g.id}" ${gid === g.id ? "selected" : ""}>${esc(g.title)}</option>`).join("")}</optgroup>`).join("")}</select></label>${go("shuffle", "Remix it")}`; }
+      case "term": return `<label class="field"><span>مستوى الدفتر الأخضر</span><select id="l-level">${LEVELS.map((l) => `<option value="${esc(l.id)}">${esc(l.ar)}</option>`).join("")}</select></label>
+        <label class="field"><span>عدد أسابيع الفصل</span><select id="l-weeks"><option value="8">٨</option><option value="10" selected>١٠</option><option value="12">١٢</option><option value="14">١٤</option></select></label>${go("calendar", "Plan the term")}`;
+      case "reflect": return ageField + go("chat", "Next question");
+      case "rainy": return `${ageField}<label class="field"><span>الوقت المتاح</span><select id="l-len"><option value="30">٣٠ دقيقة</option><option value="60" selected>ساعة</option><option value="90">ساعة ونصف</option></select></label>${go("umbrella", "Rescue me")}`;
+      case "service": return ageField + go("heart", "Give me a project");
+    }
+    return "";
+  }
+  const outActions = (title) => `<div class="actions no-print" style="margin-top:1.2rem"><button class="btn ghost sm" data-gen>${ic("reset")}Again</button><button class="btn ghost sm" data-save-idea="${esc(title)}">${ic("bookmark")}Save to My kit</button>${printBtn()}</div>`;
+  const val = (id) => { const el = document.getElementById(id); return el ? el.value : ""; };
+  const sparkLocks = {}, sparkCur = {};
+  const sLink = (s) => `<a href="#session/${s.id}">${arNum(s.num)}. ${esc(s.title)}</a>`;
+  const dq = (m) => `${arNum(m)} د`;
+
+  function generate() {
+    const out = document.getElementById("lab-out"); if (!out) return;
+    const tab = labState.tab; let html = "";
+    if (tab === "meeting") {
+      const age = val("l-age"), len = +val("l-len"), indoor = val("l-space") === "indoor", a = AGE[age];
+      const th = val("l-theme") === "none" ? null : val("l-theme") === "random" ? pick(IDEAS.themes) : IDEAS.themes[+val("l-theme")];
+      const ok = (g) => !indoor || g.space !== "outdoor";
+      const active = pick(gamesFor(age, (g) => ok(g) && ["Active", "Icebreaker", "Wide game"].includes(g.type))) || pick(GAMES.filter(ok));
+      const challenge = pick(gamesFor(age, (g) => ok(g) && ["Team challenge", "Skills", "Wide game", "Night game"].includes(g.type) && g !== active)) || pick(GAMES.filter(ok));
+      const quiet = pick(gamesFor(age, (g) => g.type === "Quiet")) || GAMES.find((g) => g.id === "pass-squeeze");
+      const opener = pick(songsFor(age, (s) => ["Yell", "Action", "Repeat after me"].includes(s.type))) || SONGS[0];
+      const closer = pick(songsFor(age, (s) => ["Campfire", "Quiet", "Round"].includes(s.type) && s.id !== "anthems-note")) || SONGS[0];
+      const gb = age === "scouts" ? pick(SESSIONS.filter((s) => !s.outline && s.duration && s.duration <= 120)) : null;
+      const ybItem = age === "cubs" && YB ? (() => { const st = pick(YB.stages), ar = pick(st.areas), it = pick(ar.items); return { st, ar, it }; })() : null;
+      const rbItem = (age === "pioneers" || age === "rovers") && RB && RB.annexes ? (() => { const an = pick(RB.annexes); const it = pick(annexItems(an))[1]; return { an, it }; })() : null;
+      const f = len / 120, t = (m) => Math.max(5, Math.round(m * f / 5) * 5);
+      const skill = gb ? `الدفتر الأخضر ${sLink(gb)}: نفّذ الخطوات الأساسية للجلسة.`
+        : ybItem ? `<a href="#yellowbook">الدفتر الأصفر</a>، ${esc(ybItem.st.name)} (${esc(ybItem.ar.name)}): اعمل على المطلب ${arNum(ybItem.it.n)} «${esc(ybItem.it.text)}».`
+        : rbItem ? `<a href="#redbook">الدفتر الأحمر</a>، ${esc(rbItem.an.title)}: اعمل على المطلب ${arNum(rbItem.it.n)} «${esc(rbItem.it.text.slice(0, 90))}${rbItem.it.text.length > 90 ? "…" : ""}» (${arNum(rbItem.it.pts)} وحدات).`
+        : `علّم <b>${esc(pick(IDEAS.skills))}</b> بطريقة: اشرح، أرِ، وجّه، دعهم يطبّقون. ${a.id === "beavers" ? "قسّمها إلى فقرات من ٥ دقائق." : "يساعد الأكبر سناً في التعليم."}`;
+      const rows = [
+        [t(10), "الافتتاح", `حدوة، العلم، تفقد الحضور. افتتح بـ <a href="#song/${opener.id}">${esc(opener.title)}</a>.${th ? ` مدخل القصة: <i>${esc(th.hook)}</i>` : ""}`],
+        [t(15), "تنشيط", `<a href="#game/${active.id}">${esc(active.title)}</a>: ${esc(active.how[0])}`],
+        [t(40), "فقرة المهارة", skill],
+        [t(15), "وقت الطليعة", th ? `تأخذ الطلائع أسماء الموضوع: ${th.patrols.map(esc).join("، ")}. خطّطوا للتحدي وتمرّنوا على الصيحات.` : "زوايا الطلائع: عمل على الأوسمة، تخطيط الأسبوع القادم، صيحة الطليعة."],
+        [t(25), "التحدي", `<a href="#game/${challenge.id}">${esc(challenge.title)}</a>، مع تغيير: ${esc(pick(IDEAS.twists))}`],
+        [t(10), "تهدئة", `<a href="#game/${quiet.id}">${esc(quiet.title)}</a>، ثم أنشدوا <a href="#song/${closer.id}">${esc(closer.title)}</a>.`],
+        [t(5), "تأمل وختام", `اسأل: «${esc(pick(IDEAS.reflections))}» ثم الإعلانات وصيحة الوحدة.`]];
+      let clock = 0;
+      html = `<span class="eyebrow"><span class="dot" style="background:${a.color}"></span>${esc(a.name)} · ${dq(len)}</span><h2>${th ? esc(th.name) : "خطة الاجتماع"}</h2>
+        ${th ? `<p class="muted"><b>اللوازم:</b> ${esc(th.props)}</p>` : ""}
+        <table class="plan-table"><thead><tr><th>الوقت</th><th>الفقرة</th><th>ماذا يحدث</th></tr></thead><tbody>
+        ${rows.map(([m, b, w]) => { const s = clock; clock += m; return `<tr><td>${arNum(s)}–${arNum(clock)}′</td><td><b>${b}</b></td><td>${w}</td></tr>`; }).join("")}</tbody></table>
+        <div class="callout green">${ic("flag")}<div><b>تذكّر مع ${esc(a.name)}:</b> ${esc(pick(a.leaderTips))}</div></div>${outActions(`خطة اجتماع: ${th ? th.name : a.name}`)}`;
+    }
+    if (tab === "spark") {
+      ["missions", "settings", "twists", "rewards"].forEach((k) => { if (!sparkLocks[k]) sparkCur[k] = pick(IDEAS[k]); });
+      const lab = { missions: "المهمة", settings: "المكان", twists: "المفاجأة", rewards: "الجائزة" };
+      html = `<h2>تحدّيك</h2><div class="slot">${Object.keys(lab).map((k) => `<div data-lock="${k}" role="button" tabindex="0" class="${sparkLocks[k] ? "locked" : ""}" aria-pressed="${!!sparkLocks[k]}"><small>${lab[k]}<span>${sparkLocks[k] ? "مثبّتة" : "اضغط للتثبيت"}</span></small><b>${esc(sparkCur[k])}</b></div>`).join("")}</div>
+        <p style="font-size:1.15rem">على الطلائع <b>${esc(sparkCur.missions)}</b> ${esc(sparkCur.settings)}. ${esc(sparkCur.twists)} الطليعة الفائزة تحصل على ${esc(sparkCur.rewards)}.</p>${outActions("فكرة: " + sparkCur.missions)}`;
+    }
+    if (tab === "theme") {
+      const age = val("l-age"), th = pick(IDEAS.themes), gs = shuffle(gamesFor(age)).slice(0, 3), s = pick(songsFor(age)) || SONGS[0];
+      html = `<span class="eyebrow">سهرة بموضوع · ${esc(AGE[age].name)}</span><h2>${esc(th.name)}</h2>
+        <div class="callout">${ic("flag")}<div><b>المدخل:</b> ${esc(th.hook)}</div></div>
+        <dl class="facts"><dt>اللوازم</dt><dd>${esc(th.props)}</dd><dt>أسماء الطلائع</dt><dd>${th.patrols.map(esc).join(" · ")}</dd><dt>النشيد</dt><dd><a href="#song/${s.id}">${esc(s.title)}</a></dd></dl>
+        <h3 style="margin-top:1.2rem">ألعاب بثوب القصة</h3><ul class="clean">${gs.map((g) => `<li><a href="#game/${g.id}">${esc(g.title)}</a> تصبح «${esc(pick(IDEAS.missions))}» في عالم ${esc(th.name)}.</li>`).join("")}</ul>
+        <h3 style="margin-top:1.2rem">الختام</h3><p>على الطلائع ${esc(pick(IDEAS.missions))} ${esc(pick(IDEAS.settings))}. الفائزون يحصلون على ${esc(pick(IDEAS.rewards))}.</p>${outActions("موضوع: " + th.name)}`;
+    }
+    if (tab === "remix") {
+      const g = GAMES.find((x) => x.id === val("l-game")) || pick(GAMES), tw = shuffle(IDEAS.twists).slice(0, 2), th = pick(IDEAS.themes);
+      html = `<span class="eyebrow">نسخة جديدة من</span><h2><a href="#game/${g.id}">${esc(g.title)}</a></h2>
+        <div class="slot"><div><small>العبها</small><b>${esc(pick(IDEAS.settings))}</b></div><div><small>القصة</small><b>${esc(th.name)}</b></div><div><small>تغيير القاعدة</small><b>${esc(tw[0])}</b></div></div>
+        <p><b>قاعدة إضافية:</b> ${esc(tw[1])}</p><p><b>التغيير الأصلي:</b> ${esc(g.twist)}</p><p class="muted">القواعد الأساسية: ${esc(g.how.join(" "))}</p>${outActions("نسخة: " + g.title)}`;
+    }
+    if (tab === "term") {
+      const lvl = val("l-level"), weeks = +val("l-weeks"), ss = SESSIONS.filter((s) => s.level === lvl), service = pick(IDEAS.service), plan = []; let si = 0;
+      for (let w = 1; w <= weeks; w++) {
+        if (w === 1) plan.push([w, "ليلة الانطلاق", `مجلس العرفاء يضع أهداف المستوى. لعبة: ${esc(pick(GAMES).title)}.`]);
+        else if (w === Math.ceil(weeks / 2) + 1) plan.push([w, "عمل خدمة", `${esc(service)}. الطليعة تخطط له.`]);
+        else if (w === weeks - 1) plan.push([w, "مخيم أو رحلة", "طبّقوا مهارات الفصل في مخيم نهاية أسبوع أو رحلة نهارية."]);
+        else if (w === weeks) plan.push([w, "مراجعة واحتفال", "مراجعة: ما نجح وما يجب تحسينه. التوقيعات، الشارات، سمر."]);
+        else if (si < ss.length) plan.push([w, `الجلسة ${arNum(ss[si].num)}`, sLink(ss[si++])]);
+        else { const g = pick(GAMES.filter((x) => x.type === "Skills" || x.type === "Team challenge")); plan.push([w, "استدراك المهارات", `أعيدوا اختبار البنود غير الموقّعة، ثم <a href="#game/${g.id}">${esc(g.title)}</a>.`]); }
+      }
+      const left = ss.length - si;
+      html = `<span class="eyebrow">${esc(lvName(lvl))} · ${arNum(weeks)} أسابيع</span><h2>خطة الفصل</h2>
+        <table class="plan-table"><thead><tr><th>الأسبوع</th><th>المحور</th><th>الخطة</th></tr></thead><tbody>${plan.map(([w, f, p]) => `<tr><td>${arNum(w)}</td><td><b>${esc(f)}</b></td><td>${p}</td></tr>`).join("")}</tbody></table>
+        ${left > 0 ? `<div class="callout">${ic("calendar")}<div>${arNum(left)} جلسات لم تتّسع في هذا الفصل. انقلها إلى الفصل القادم أو اختر أسابيع أكثر.</div></div>` : ""}${outActions(`خطة فصل: ${lvName(lvl)}`)}`;
+    }
+    if (tab === "reflect") {
+      const q = pick(IDEAS.reflections), a = AGE[val("l-age")];
+      const adapt = a && (a.id === "beavers" || a.id === "cubs") ? "للأصغر سناً: إبهام للأعلى أو للأسفل أولاً، ثم ادعُ واحداً أو اثنين ليشرحوا." : "دوروا في الحلقة مع عصا الكلام؛ يحق لكل فرد أن يمرّر مرة واحدة.";
+      out.innerHTML = `<div class="flip" id="flip" role="button" tabindex="0" aria-label="اقلب البطاقة"><div class="flip-in"><div class="flip-face flip-front">${ic("chat")} اضغط للكشف</div><div class="flip-face flip-back">${esc(q)}</div></div></div><p class="muted" style="text-align:center;margin-top:1rem">${esc(adapt)}</p>${outActions("سؤال تأمل: " + q)}`;
+      setTimeout(() => { const f = document.getElementById("flip"); if (f) f.classList.add("on"); }, 80); return;
+    }
+    if (tab === "rainy") {
+      const age = val("l-age"), len = +val("l-len"), chosen = []; let used = 0;
+      for (const g of shuffle(gamesFor(age, (g) => g.space !== "outdoor"))) if (used + g.time <= len) { chosen.push(g); used += g.time; }
+      html = `<span class="eyebrow">${esc(AGE[age].name)} · ${dq(len)} في الداخل</span><h2>خطة يوم ماطر</h2>
+        <ol class="flow">${chosen.map((g) => `<li><span class="min">${dq(g.time)} · ${esc((CAT[g.type] || {}).name || g.type)}</span><b><a href="#game/${g.id}">${esc(g.title)}</a></b><p>${esc(g.how[0])}</p></li>`).join("")}</ol>
+        ${used < len ? `<p><b>املأ آخر ${dq(len - used)} بـ:</b> ${esc(pick(IDEAS.rainy))}.</p>` : ""}${outActions("خطة يوم ماطر")}`;
+    }
+    if (tab === "service") {
+      const a = AGE[val("l-age")], idea = pick(IDEAS.service), small = a.id === "beavers" || a.id === "cubs";
+      html = `<span class="eyebrow">خدمة · ${esc(a.name)}</span><h2>${esc(idea)}</h2><ol class="flow">
+          <li><b>اسأل</b><p>${small ? "يختار القادة المكان؛ اسأل الأطفال لماذا مساعدة الآخرين مهمة." : "تدرس الطليعة حاجات الحي (الدفتر الأخضر، الجلسة ٢٢) وتتفق على أن المشروع يستحق."}</p></li>
+          <li><b>خطّط</b><p>${small ? "اصنعوا معاً ملصقات أو لائحة مهام بسيطة." : "من، ماذا، متى، الأذونات، المواد، تقييم المخاطر، الميزانية."}</p></li>
+          <li><b>نفّذ</b><p>${small ? "فقرة قصيرة واحدة (٤٥ دقيقة) بنتيجة واضحة ومرئية." : "نفّذوا المشروع. لكل فرد دور؛ وأحدهم هو المراسل."}</p></li>
+          <li><b>شارك</b><p>صور للأهل ولصفحة الفوج، وشكر للجهة الشريكة.</p></li>
+          <li><b>تأمل</b><p>«${esc(pick(IDEAS.reflections))}»</p></li></ol>
+        <div class="callout green">${ic("heart")}<div><b>المهارة القيادية:</b> ${small ? "الاهتمام بالآخرين: عمل خير كل يوم." : "الخدمة: الطليعة تخطط وتنفّذ عملها المجتمعي بنفسها."}</div></div>${outActions("خدمة: " + idea)}`;
+    }
+    out.innerHTML = `<div class="reveal-anim">${html}</div>`;
+  }
+
+  // ---------- saved & search ----------
+  function savedPage() {
+    return pageHead({ eyebrow: "Your bag", title: "My kit", text: "Everything you've saved, plus ideas from the Idea Lab. Stored on this device.", icon: "bookmark", accent: "#f28c38" }) +
+      `<section class="section"><div class="wrap">${saved.length ? `<div class="grid wide reveal-anim">${saved.map((s) => s.html
+        ? `<div class="card"><span class="tag ember" style="align-self:flex-start">${ic("spark")}Idea</span><h3>${esc(s.title)}</h3><details><summary>Open</summary><div style="margin-top:.8rem">${s.html}</div></details><div class="meta"><button class="btn ghost sm" data-remove="${esc(s.k)}">Remove</button></div></div>`
+        : `<div class="card"><span class="tag" style="align-self:flex-start">${esc(s.k.split(":")[0])}</span><h3><a href="${esc(s.href)}">${esc(s.title)}</a></h3><div class="meta"><a class="btn ghost sm" href="${esc(s.href)}">Open</a><button class="btn ghost sm" data-remove="${esc(s.k)}">Remove</button></div></div>`).join("")}</div>`
+        : `<div class="empty-state">${ic("bookmark")}<p>Nothing saved yet. Press Save on any game, song, session or Idea Lab result.</p><a class="btn" href="#lab">${ic("spark")}Open the Idea Lab</a></div>`}</div></section>`;
+  }
+  function search(q) {
+    const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const score = (title, text) => { const T = title.toLowerCase(), X = (title + " " + text).toLowerCase(); if (!terms.every((t) => X.includes(t))) return 0; return terms.reduce((n, t) => n + (T.includes(t) ? 3 : 1), 0); };
+    const res = [], an = (ids) => ids.map((id) => AGE[id] ? AGE[id].name : "").join(" ");
+    AGES.forEach((a) => { const s = score(a.name, [a.profile, ...a.works, ...a.needs].join(" ")); if (s) res.push([s + 2, ageCard(a)]); });
+    SESSIONS.forEach((x) => { const s = score(`${x.title} ${x.num}`, [x.goal, x.group, x.level, ...x.flow.map((f) => f.title + " " + f.text)].join(" ")); if (s) res.push([s, sessionCard(x)]); });
+    GAMES.forEach((g) => { const s = score(g.title, [g.type, (CAT[g.type] || {}).name, g.learn, g.twist, ...g.how, an(g.ages)].join(" ")); if (s) res.push([s, gameCard(g)]); });
+    SONGS.forEach((x) => { const s = score(x.title, [x.type, x.lyrics, x.actions, an(x.ages)].join(" ")); if (s) res.push([s, songCard(x)]); });
+    TOOLS.forEach((t) => { const s = score(t.title, [t.intro, t.tag, ...t.points].join(" ")); if (s) res.push([s, toolCard(t)]); });
+    if (RB && RB.annexes) RB.annexes.forEach((a) => annexItems(a).forEach(([, it]) => { const s = score(a.title, it.text); if (s) res.push([s, `<a class="card" style="--c:#b91111" href="#redbook" dir="rtl" lang="ar"><span class="num" style="color:#b91111">الدفتر الأحمر · ملحق ${arNum(a.n)}</span><h3>${esc(a.title)}</h3><p>${arNum(it.n)}. ${esc(it.text.slice(0, 140))}</p><div class="meta"><span class="pts">${arNum(it.pts)} وحدات</span></div></a>`]); }));
+    if (YB) YB.stages.forEach((s) => s.areas.forEach((ar) => ar.items.forEach((it) => { const sc = score(s.name, it.text + " " + ar.name); if (sc) res.push([sc, `<a class="card" style="--c:#c9a400" href="#yellowbook" dir="rtl" lang="ar"><span class="num" style="color:#a88900">الدفتر الأصفر · ${esc(s.name)}</span><h3>${esc(ar.name)} · ${arNum(it.n)}</h3><p>${esc(it.text)}</p></a>`]); })));
+    RES_ITEMS.forEach((x) => { const s = score(x.it.name + " " + (x.it.en || ""), [x.it.gist, x.it.needs, x.s.title, x.r.title].join(" ")); if (s) res.push([s - 1, resItemCard(x)]); });
+    LG_PAGES.forEach((p) => { const s = score(p.title, [p.sec.ar, p.sec.en, ...p.blocks.map((b) => b.t)].join(" ")); if (s) res.push([s, lgCard(p)]); });
+    res.sort((a, b) => b[0] - a[0]);
+    return pageHead({ eyebrow: "Search", title: `“${q}”`, text: `${res.length} result${res.length === 1 ? "" : "s"} across games, songs, books, age groups and the toolkit.`, icon: "search", accent: "#f28c38" }) +
+      `<section class="section"><div class="wrap">${res.length ? `<div class="grid reveal-anim">${res.slice(0, 60).map((r) => r[1]).join("")}</div>` : `<div class="empty-state">${ic("search")}<p>Nothing found for “${esc(q)}”. Try a simpler word, or let the Idea Lab invent something.</p><a class="btn" href="#lab/spark">${ic("dice")}Spark an idea</a></div>`}</div></section>`;
+  }
+  const notFound = () => `<section class="section"><div class="wrap empty-state">${ic("compass")}<h2>Off the trail</h2><p>That page doesn't exist.</p><a class="btn" href="#home">Back home</a></div></section>`;
+
+
+  // ---------- fun: an icon for everything ----------
+  const ICON_RULES = [
+    ["flame", /نار|سمر|حطب|موقد|campfire|fire/i], ["tent", /خيم|مخيم|تخييم|camp|tent/i], ["knot", /عقد|ربط|حبل|ربطة|knot|lash|rope/i],
+    ["map", /خريط|بوصل|اتجاه|مسير|رحلة|طريق|درب|map|compass|hike|route|trail/i], ["star", /نجم|نجمة|درج|مرحلة|star|badge/i],
+    ["flag", /علم|أعلام|تحية|مراسم|احتفال|وعد|flag|salute|ceremon|promise/i], ["plus", /إسعاف|جرح|صحة|طبيب|إصاب|first aid|health|injur/i],
+    ["food", /طعام|وجبة|طبخ|أكل|مطبخ|food|cook|meal/i], ["drop", /ماء|مياه|سباح|نهر|بحر|water|swim|river/i], ["tree", /شجر|غاب|نبات|طبيعة|بيئة|زرع|forest|tree|nature|plant/i],
+    ["paw", /حيوان|ذئب|قطيع|جرموز|آكيلا|قندس|animal|wolf|pack|beaver/i], ["bird", /طائر|طيور|bird/i], ["music", /غن|أغني|نشيد|أنشود|صيحة|صرخ|song|sing|yell|cheer/i],
+    ["dice", /لعب|لعبة|مسابق|game|play|quiz/i], ["users", /فريق|طليع|سداسي|مجموعة|رهط|عشيرة|فرقة|team|patrol|six|group/i], ["award", /شارة|وسام|جائز|تكريم|award|prize|medal/i],
+    ["whistle", /صافر|نداء|إشار|مورس|سيمافور|whistle|signal|morse/i], ["pen", /اكتب|كتابة|رسم|ارسم|دفتر|تقرير|write|draw|report|journal/i], ["eye", /راقب|مراقب|لاحظ|ملاحظ|observe|watch|spot/i],
+    ["globe", /عالم|دول|وطن|لبنان|بلد|world|global|country|nation/i], ["heart", /خدمة|مساعد|تطوع|محب|عطاء|service|help|kind|care/i], ["sun", /صباح|نهار|شمس|morning|day|sun/i], ["moon", /ليل|مساء|night|evening/i],
+    ["brain", /فكر|تعلّم|تعلم|معلوم|اعرف|تعرّف|ذكاء|learn|know|think|idea/i], ["shield", /سلام|أمان|سلامة|safe|safety|protect/i], ["clock", /دقيق|ساعة|وقت|زمن|min|time|hour/i],
+    ["run", /ركض|جري|رياض|حرك|بدني|sport|run|active|physical/i], ["chat", /حوار|ناقش|نقاش|اسأل|سؤال|تحدث|discuss|talk|ask|question/i], ["book", /كتاب|قرأ|قراءة|اقرأ|تاريخ|book|read|history/i],
+    ["camera", /صور|تصوير|photo|camera/i], ["scroll", /قانون|شريعة|نظام|قواعد|حكم|law|rule/i], ["smile", /فرح|مرح|ضحك|fun|joy|laugh/i], ["hand", /صافح|يد|hand/i],
+  ];
+  const FUN = ["#f28c38", "#26a44f", "#7c5cff", "#e5484d", "#0e9aa7", "#c28a00", "#3b4a8f", "#da6bff"];
+  const iconFor = (t) => { for (const [i, r] of ICON_RULES) if (r.test(t)) return i; return null; };
+  const hue = (s) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return FUN[Math.abs(h) % FUN.length]; };
+  function decorate(root) {
+    root.querySelectorAll("ul.clean > li, ol.steps > li, ul.steps > li, .lg-toc a, .annex-body label, .checklist label").forEach((li) => {
+      if (li.dataset.dec) return; li.dataset.dec = 1;
+      const t = li.textContent, i = iconFor(t) || (li.closest(".steps") ? null : "check"); if (!i) return;
+      const s = document.createElement("span"); s.className = "fun-ico"; s.style.setProperty("--k", hue(i)); s.innerHTML = ic(i); li.classList.add("has-fun"); li.prepend(s);
+    });
+    root.querySelectorAll(".prose h3, .flow li > b, .panel > h3, .detail h2, .section-head h2").forEach((h) => {
+      if (h.dataset.dec || h.querySelector("svg")) return; h.dataset.dec = 1;
+      const i = iconFor(h.textContent) || "spark"; const s = document.createElement("span"); s.className = "fun-badge"; s.style.setProperty("--k", hue(h.textContent)); s.innerHTML = ic(i); h.prepend(s);
+    });
+    root.querySelectorAll("a.card").forEach((c) => {
+      if (c.dataset.dec || c.querySelector(".ico-badge, .swatch")) return; c.dataset.dec = 1;
+      const h = c.querySelector("h3"); if (!h) return; const i = iconFor(h.textContent + " " + (c.querySelector("p") || {}).textContent) || "spark";
+      const s = document.createElement("span"); s.className = "card-sticker"; s.style.setProperty("--k", hue(h.textContent)); s.innerHTML = ic(i); c.prepend(s);
+    });
+  }
+  function confetti() {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const box = document.createElement("div"); box.className = "confetti"; document.body.appendChild(box);
+    for (let i = 0; i < 70; i++) { const p = document.createElement("i"); p.style.left = Math.random() * 100 + "vw"; p.style.background = FUN[i % FUN.length]; p.style.animationDelay = Math.random() * 0.4 + "s"; p.style.setProperty("--x", (Math.random() * 200 - 100) + "px"); p.style.setProperty("--r", Math.random() * 720 + "deg"); box.appendChild(p); }
+    setTimeout(() => box.remove(), 2600);
+  }
+  new MutationObserver(() => { clearTimeout(decorate.t); decorate.t = setTimeout(() => decorate(main), 30); }).observe(main, { childList: true, subtree: true });
+  addEventListener("scroll", () => { const b = document.getElementById("read-bar"); if (!b) return; const h = document.documentElement; b.style.width = (h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight)) * 100 + "%"; }, { passive: true });
+
+  // ---------- after-render effects ----------
+  let io;
+  function effects() {
+    if (io) io.disconnect();
+    io = "IntersectionObserver" in window ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -40px" }) : null;
+    main.querySelectorAll(".rv").forEach((el, i) => { el.style.transitionDelay = `${(i % 6) * 0.05}s`; io ? io.observe(el) : el.classList.add("in"); });
+    main.querySelectorAll("[data-count]").forEach((el) => { const n = +el.dataset.count, t0 = performance.now(); const step = (t) => { const p = Math.min(1, (t - t0) / 900); el.textContent = Math.round(n * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); }; requestAnimationFrame(step); });
+    main.querySelectorAll("[data-check]").forEach((c) => { c.checked = store.get("lg-check-" + c.dataset.check) === "1"; });
+    main.querySelectorAll("[data-rb]").forEach((c) => { c.checked = store.get(c.dataset.rb) === "1"; });
+    main.querySelectorAll("[data-bb]").forEach((c) => { c.checked = store.get(bbKey(c.dataset.bb, c.dataset.n)) === "1"; });
+    main.querySelectorAll("[data-yb]").forEach((c) => { c.checked = store.get(ybKey(c.dataset.yb, c.dataset.n)) === "1"; });
+    const hq = document.getElementById("hero-q");
+    if (hq) { const ph = ["Try “first aid”…", "Try “night game”…", "Try “Beavers song”…", "Try “compass”…", "Try “rainy day”…"]; let i = 0; clearInterval(effects.ph); effects.ph = setInterval(() => { if (!document.body.contains(hq)) return clearInterval(effects.ph); if (document.activeElement !== hq) hq.placeholder = ph[i++ % ph.length]; }, 2600); }
+  }
+
+  // ---------- router ----------
+  function route() {
+    const raw = decodeURIComponent(location.hash.slice(1)) || "home";
+    const [path, query] = raw.split("?"), [page, arg] = path.split(/\/(.*)/s), params = new URLSearchParams(query || "");
+    if (timer.id) { clearInterval(timer.id); timer.id = null; }
+    const views = { home, ages, books, greenbook, redbook, yellowbook, beaverbook, badgebook, games, songs, toolkit, guide, resources, saved: savedPage };
+    const detail = { guide: guideDetail, age: ageDetail, session: sessionDetail, game: gameDetail, song: songDetail, tool: toolDetail, resource: resourceDetail };
+    main.innerHTML = views[page] && !(page === "guide" && arg) ? views[page]() : detail[page] ? detail[page](arg) : page === "lab" ? lab(arg, params) : page === "search" ? search(arg || "") : notFound();
+    const sect = { guide: "guide", age: "ages", session: "books", greenbook: "books", redbook: "books", yellowbook: "books", beaverbook: "books", badgebook: "books", game: "games", song: "songs", tool: "toolkit", resource: "resources" }[page] || page;
+    document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href").slice(1) === sect));
+    document.getElementById("nav").classList.remove("open");
+    document.getElementById("menu-btn").setAttribute("aria-expanded", "false");
+    if (page === "games") drawGames();
+    if (page === "resource") { drawRes.n = 60; drawRes(); }
+    if (page === "lab" && params.toString()) generate();
+    effects();
+    const h1 = main.querySelector("h1");
+    document.title = page === "home" ? "The Leaders Knot · Saida 1 Scouts" : `${h1 ? h1.textContent : "Not found"} · The Leaders Knot`;
+    if (!route.first) { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
+    route.first = false;
+  }
+  route.first = true;
+
+  // ---------- events ----------
+  document.addEventListener("click", (e) => { if (e.target.id === "bdg-sheet") e.target.hidden = true; });
+  document.addEventListener("keydown", (e) => { const s = document.getElementById("bdg-sheet"); if (e.key === "Escape" && s) s.hidden = true; });
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("button, [data-lock]"); if (!t) return;
+    if (t.dataset.save) { toggleSave({ k: t.dataset.save, title: t.dataset.title, href: t.dataset.href }); const on = isSaved(t.dataset.save); t.setAttribute("aria-pressed", on); const ar = t.closest("[dir=rtl]"); t.querySelector("span").textContent = on ? (ar ? "محفوظة" : "Saved") : (ar ? "حفظ" : "Save"); }
+    else if (t.hasAttribute("data-print")) window.print();
+    else if (t.dataset.level) { gbLevel = t.dataset.level; main.innerHTML = greenbook(); effects(); }
+    else if (t.dataset.songtype) { songType = t.dataset.songtype; main.innerHTML = songs(); effects(); }
+    else if (t.dataset.cat !== undefined && t.classList.contains("cat")) { gf.cat = t.dataset.cat; drawGames(); }
+    else if (t.dataset.lab) location.hash = "lab/" + t.dataset.lab;
+    else if (t.hasAttribute("data-gen")) { const b = document.querySelector(".lab-grid [data-gen]"); if (b) { b.classList.remove("rolling"); void b.offsetWidth; b.classList.add("rolling"); } generate(); }
+    else if (t.dataset.lock) { sparkLocks[t.dataset.lock] = !sparkLocks[t.dataset.lock]; t.classList.toggle("locked", sparkLocks[t.dataset.lock]); t.setAttribute("aria-pressed", sparkLocks[t.dataset.lock]); t.querySelector("small span").textContent = sparkLocks[t.dataset.lock] ? "Locked" : "Click to lock"; }
+    else if (t.dataset.saveIdea) { const out = document.getElementById("lab-out").cloneNode(true); out.querySelectorAll(".no-print").forEach((n) => n.remove()); saved.unshift({ k: "idea:" + Date.now(), title: t.dataset.saveIdea, html: out.innerHTML, at: Date.now() }); persist(); toast("Saved to My kit", "bookmark"); }
+    else if (t.dataset.remove) { saved = saved.filter((s) => s.k !== t.dataset.remove); persist(); main.innerHTML = savedPage(); effects(); }
+    else if (t.dataset.utab) { const p = document.getElementById("up-" + t.dataset.utab), open = t.getAttribute("aria-expanded") !== "true";
+      document.querySelectorAll("[data-utab]").forEach((x) => x.setAttribute("aria-expanded", "false")); document.querySelectorAll(".unit-panel").forEach((x) => { x.hidden = true; });
+      if (open && p) { t.setAttribute("aria-expanded", "true"); p.hidden = false; p.classList.remove("reveal-anim"); void p.offsetWidth; p.classList.add("reveal-anim"); p.scrollIntoView({ behavior: "smooth", block: "start" }); } }
+    else if (t.dataset.bdgOpen) bdgOpen(t.dataset.bdgOpen);
+    else if (t.hasAttribute("data-bdg-close")) document.getElementById("bdg-sheet").hidden = true;
+    else if (t.dataset.bdgFilter !== undefined) { document.querySelectorAll("[data-bdg-filter]").forEach((x) => x.setAttribute("aria-pressed", String(x === t))); bdgFilter(); }
+    else if (t.id === "res-more") { drawRes.n = (drawRes.n || 60) + 60; drawRes(); }
+    else if (t.dataset.ressec !== undefined) { resSec = t.dataset.ressec ? +t.dataset.ressec : ""; drawRes.n = 60; drawRes(); }
+    else if (t.id === "res-random") { const it = pick(RES_ITEMS.filter((x) => !val("res-age") || (x.it.ages || []).includes(val("res-age")))); const h = document.getElementById("res-hits"); document.getElementById("res-shelf").hidden = true; h.innerHTML = `<div class="grid reveal-anim" style="max-width:480px;margin:auto;grid-template-columns:1fr">${resItemCard(it)}</div>`; confetti(); }
+    else if (t.id === "gf-random") { t.classList.remove("rolling"); void t.offsetWidth; t.classList.add("rolling"); const l = filteredGames(); if (l.length) setTimeout(() => { location.hash = "game/" + pick(l).id; }, 450); }
+    else if (t.id === "home-spark") { t.classList.remove("rolling"); void t.offsetWidth; t.classList.add("rolling"); const o = document.getElementById("home-spark-out"); o.innerHTML = sparkCards(); o.classList.remove("reveal-anim"); void o.offsetWidth; o.classList.add("reveal-anim"); }
+    else if (t.id === "menu-btn") { const n = document.getElementById("nav"); n.classList.toggle("open"); t.setAttribute("aria-expanded", n.classList.contains("open")); }
+    else if (t.id === "flip") t.classList.toggle("on");
+    else if (t.id === "to-top") window.scrollTo({ top: 0 });
+    else if (t.id === "t-go") {
+      const f = document.getElementById("t-face");
+      if (timer.id) { clearInterval(timer.id); timer.id = null; t.innerHTML = ic("play") + "Resume"; return; }
+      if (!timer.left || f.classList.contains("done") || timer.total !== +t.dataset.min * 60 && !timer.left) { timer.total = +t.dataset.min * 60; timer.left = timer.total; f.classList.remove("done"); }
+      timer.id = setInterval(tick, 1000); t.innerHTML = ic("pause") + "Pause";
+    }
+    else if (t.id === "t-reset") { clearInterval(timer.id); timer.id = null; const go = document.getElementById("t-go"); timer.total = +go.dataset.min * 60; timer.left = 0; document.getElementById("t-face").textContent = go.dataset.min + ":00"; document.getElementById("t-face").classList.remove("done"); document.getElementById("t-bar").style.width = "100%"; go.innerHTML = ic("play") + "Start"; }
+  });
+  document.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.dataset && (e.target.dataset.lock || e.target.id === "flip")) { e.preventDefault(); e.target.click(); }
+    if (e.key === "/" && !/input|textarea|select/i.test(document.activeElement.tagName)) { e.preventDefault(); document.getElementById("q").focus(); }
+  });
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.id === "res-age") { drawRes.n = 60; drawRes(); return; }
+    if (t.dataset.check) {
+      store.set("lg-check-" + t.dataset.check, t.checked ? "1" : "0");
+      const box = t.closest(".checklist"), all = box.querySelectorAll("input"), on = box.querySelectorAll("input:checked").length, bar = document.getElementById("so-bar");
+      if (bar) bar.style.width = on / all.length * 100 + "%";
+      if (on === all.length && t.checked) { toast("كل البنود منجزة! يمكن التوقيع", "check"); confetti(); }
+    }
+    if (t.dataset.bdg) {
+      store.set(bdgKey(t.dataset.bdg, t.dataset.n), t.checked ? "1" : "0");
+      const b = BDG_ALL.find((x) => x.id === t.dataset.bdg), d = bdgDone(b), tot = b.items.length, p = d / tot * 360;
+      const big = document.getElementById("bdg-big"); big.style.setProperty("--p", p + "deg"); document.getElementById("bdg-bar").style.width = d / tot * 100 + "%";
+      const m = document.querySelector(`[data-bdg-open="${b.id}"]`); if (m) { m.style.setProperty("--p", p + "deg"); m.classList.toggle("earned", d === tot); }
+      document.querySelectorAll(`[data-bdg-count="${b.id}"]`).forEach((e) => (e.textContent = arNum(d) + " من " + arNum(tot)));
+      if (t.checked) t.closest("label").classList.add("pop");
+      big.classList.toggle("earned", d === tot);
+      if (t.checked && d === tot) { toast("أحسنت! نال الكشاف " + b.name, "award"); confetti(); }
+      const s = document.getElementById("sash"); if (s) s.outerHTML = sash();
+      return;
+    }
+    if (t.dataset.bb) {
+      store.set(bbKey(t.dataset.bb, t.dataset.n), t.checked ? "1" : "0");
+      const s = BB.stages.find((x) => x.id === t.dataset.bb), d = bbDone(s), tot = bbItems(s).length;
+      document.getElementById("bb-bar-" + s.id).style.width = d / tot * 100 + "%";
+      document.querySelectorAll(`[data-bb-count="${s.id}"]`).forEach((e) => (e.textContent = arNum(d)));
+      if (t.checked && d === tot) { toast("أحسنت! اكتملت " + s.name, "star"); confetti(); }
+      return;
+    }
+    if (t.dataset.yb) {
+      store.set(ybKey(t.dataset.yb, t.dataset.n), t.checked ? "1" : "0");
+      const s = YB.stages.find((x) => x.id === t.dataset.yb), d = ybDone(s), tot = ybTotal(s);
+      document.getElementById("yb-bar-" + s.id).style.width = d / tot * 100 + "%";
+      document.querySelectorAll(`[data-yb-count="${s.id}"]`).forEach((e) => (e.textContent = arNum(d)));
+      if (t.checked) { t.closest("label").classList.add("pop"); if (d === tot) { toast("أحسنت! أُنجزت " + s.name, "star"); confetti(); } }
+    }
+    if (t.dataset.rb) {
+      store.set(t.dataset.rb, t.checked ? "1" : "0");
+      const total = (RB.stages || []).reduce((n, s) => n + (+s.units || 0), 0) || 264, earned = rbPoints();
+      document.getElementById("rb-earned").textContent = `${arNum(earned)} / ${arNum(total)}`;
+      document.getElementById("rb-bar").style.width = Math.min(100, earned / total * 100) + "%";
+      if (t.checked) { t.closest("label") && t.closest("label").classList.add("pop"); if (earned >= total) confetti(); }
+    }
+    if (t.id === "gf-age") { gf.age = t.value; drawGames(); }
+    if (t.id === "gf-space") { gf.space = t.value; drawGames(); }
+  });
+  document.addEventListener("input", (e) => { if (e.target.id === "gf-q") { gf.q = e.target.value; drawGames(); } if (e.target.id === "bdg-q") bdgFilter(); if (e.target.id === "res-q") { drawRes.n = 60; drawRes(); } if (e.target.id === "morse-in") document.getElementById("morse-out").textContent = toMorse(e.target.value); });
+  document.addEventListener("submit", (e) => {
+    const f = e.target; if (f.id !== "search-form" && !f.hasAttribute("data-search")) return;
+    e.preventDefault(); const q = (f.querySelector("input").value || "").trim(); if (q) location.hash = "search/" + encodeURIComponent(q);
+  });
+  window.addEventListener("scroll", () => document.getElementById("to-top").classList.toggle("show", window.scrollY > 700), { passive: true });
+  window.addEventListener("hashchange", route);
+  updateCount();
+  route();
+})();
