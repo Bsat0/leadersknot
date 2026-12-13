@@ -135,18 +135,49 @@
     const inline = (s) => esc(s)
       .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
       .replace(/\[([^\]]+)\]\((#[^)\s]*)\)/g, (m, t, h) => `<a href="index.html${h}">${t}</a>`);
-    const lines = text.split("\n"); let html = "", list = null;
+    const lines = text.split("\n"); let html = "", list = null, tbl = [];
     const close = () => { if (list) { html += `</${list}>`; list = null; } };
+    // Markdown tables (| a | b |) become real tables with a "Copy table" button (pastes cleanly into Excel / Google Sheets).
+    const cells = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+    const isSep = (r) => cells(r).every((c) => /^:?-{2,}:?$/.test(c));
+    const flushTable = () => {
+      if (!tbl.length) return;
+      const hasHead = tbl.length > 1 && isSep(tbl[1]);
+      const rows = tbl.filter((r) => !isSep(r)).map(cells);
+      const head = hasHead ? rows.shift() : null;
+      const width = Math.max(...rows.concat(head ? [head] : []).map((r) => r.length));
+      const row = (r, tag) => "<tr>" + Array.from({ length: width }, (_, i) => `<${tag}>${inline(r[i] || "")}</${tag}>`).join("") + "</tr>";
+      html += `<div class="tbl"><div class="tbl-scroll"><table dir="auto">${head ? "<thead>" + row(head, "th") + "</thead>" : ""}<tbody>${rows.map((r) => row(r, "td")).join("")}</tbody></table></div>` +
+        `<button type="button" class="copy-table"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span>Copy table</span></button></div>`;
+      tbl = [];
+    };
     for (const raw of lines) {
       const l = raw.trimEnd();
       let m;
+      if (/^\s*\|.*\|\s*$/.test(l)) { close(); tbl.push(l); continue; }
+      flushTable();
       if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { if (list !== "ul") { close(); html += "<ul>"; list = "ul"; } html += `<li>${inline(m[1])}</li>`; }
       else if ((m = l.match(/^\s*(\d+|[٠-٩]+)[.)]\s+(.*)/))) { if (list !== "ol") { close(); html += "<ol>"; list = "ol"; } html += `<li>${inline(m[2])}</li>`; }
       else if ((m = l.match(/^#{1,4}\s+(.*)/))) { close(); html += `<h4>${inline(m[1])}</h4>`; }
       else if (!l.trim()) close();
       else { close(); html += `<p>${inline(l)}</p>`; }
     }
-    close(); return html;
+    close(); flushTable(); return html;
+  }
+
+  // Copies a table as both HTML and tab-separated text, so Excel, Google Sheets and Word all paste it into cells.
+  async function copyTable(btn) {
+    const table = btn.closest(".tbl").querySelector("table");
+    const tsv = [...table.rows].map((r) => [...r.cells].map((c) => c.innerText.replace(/[\t\n\r]+/g, " ").trim()).join("\t")).join("\n");
+    const htmlTable = `<table border="1">${table.innerHTML}</table>`;
+    const label = btn.querySelector("span");
+    try {
+      if (W.ClipboardItem && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([tsv], { type: "text/plain" }), "text/html": new Blob([htmlTable], { type: "text/html" }) })]);
+      } else { await navigator.clipboard.writeText(tsv); }
+      label.textContent = "Copied"; btn.classList.add("done");
+    } catch (e) { label.textContent = "Select the table and copy"; }
+    setTimeout(() => { label.textContent = "Copy table"; btn.classList.remove("done"); }, 2000);
   }
 
   function bubble(role, html) {
@@ -227,6 +258,7 @@
     $("form").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q && !$("send").disabled) ask(q); });
     $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
     $("q").addEventListener("input", autosize);
+    $("log").addEventListener("click", (e) => { const b = e.target.closest(".copy-table"); if (b) copyTable(b); });
     document.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ask)));
     $("clear").addEventListener("click", () => { history.length = 0; $("log").innerHTML = ""; $("welcome").hidden = false; $("q").focus(); });
   });
