@@ -1,6 +1,9 @@
 (() => {
   "use strict";
-  const AGES = window.AGES || [], GAMES = window.GAMES || [], SONGS = window.SONGS || [];
+  const AGES = window.AGES || [], GAMES = window.GAMES || [];
+  // Songs come only from كتاب الصرخات (the English songs were removed at the user's request, 2026-12-13).
+  const YELL_BOOK = window.YELLS || { items: [] };
+  const SONGS = [...YELL_BOOK.items.map((y) => ({ id: "y" + y.num, num: y.num, book: true, title: y.title, type: "صرخة", ages: ["beavers", "cubs", "scouts", "pioneers", "rovers", "leaders"], origin: "كتاب الصرخات", lyrics: y.lines.join("\n"), note: y.note || "" }))];
   const TOOLS = window.TOOLKIT || [], IDEAS = window.IDEAS || {}, LEVELS = window.GB_LEVELS || [];
   const RB = window.REDBOOK || null;
   const keyNum = (s) => (String(s.num)[0] === "L" ? 100 + +String(s.num).slice(1) : +s.num);
@@ -56,7 +59,9 @@
     <div class="card-top"><span class="ico-badge">${ic(c.icon)}</span><div><span class="tag gray">${esc(c.name)}</span></div></div>
     <h3>${esc(g.title)}</h3><p>${esc(g.how[0])}</p>
     <div class="meta"><span class="tag gray">${ic("clock")}${esc(g.timeAr || arNum(g.time) + " د")}</span><span class="tag gray">${ic(g.space === "outdoor" ? "tent" : g.space === "indoor" ? "home" : "compass")}${esc(g.spaceAr || "")}</span><span style="display:inline-flex;gap:3px;align-items:center;margin-inline-start:auto">${ageDots(g.ages)}</span></div></a>`; };
-  const songCard = (s) => `<a class="card" style="--c:#0e9aa7" href="#song/${s.id}">${ic("arrow", "go")}
+  const songCard = (s) => s.book ? `<a class="card yell-card" style="--c:${FUN[s.num % FUN.length]}" href="#song/${s.id}" dir="rtl" lang="ar">${ic("arrow", "go")}
+    <div class="card-top"><span class="yell-num">${arNum(s.num)}</span><span class="tag gray">${ic("mic")}صرخة</span></div>
+    <h3>${esc(s.title)}</h3><p>${esc(s.lyrics.split("\n").find((l) => l.trim()) || "")}…</p></a>` : `<a class="card" style="--c:#0e9aa7" href="#song/${s.id}">${ic("arrow", "go")}
     <div class="card-top"><span class="ico-badge">${ic(s.type === "Yell" ? "mic" : s.type === "Campfire" ? "flame" : "music")}</span><span class="tag gray">${esc(s.type)}</span></div>
     <h3>${esc(s.title)}</h3><p>${esc(s.lyrics.split("\n")[0])}…</p>
     <div class="meta"><span class="tag ${s.origin === "Original" ? "ember" : ""}">${esc(s.origin)}</span><span style="display:inline-flex;gap:3px;align-items:center;margin-left:auto">${ageDots(s.ages)}</span></div></a>`;
@@ -145,7 +150,7 @@
     items.push(t(`#lab/meeting?age=${a.id}`, "spark", "خطّط اجتماعاً", "مختبر الأفكار يبنيه لك", a.color));
     const panels = {
       games: `<div class="grid">${g.map((x) => gameCard(x)).join("")}</div>`,
-      songs: `<div class="grid">${s.map((x) => songCard(x)).join("")}</div>`,
+      songs: `<div class="grid">${s.slice(0, 12).map((x) => songCard(x)).join("")}</div>${s.length > 12 ? `<p style="margin-top:1rem"><a class="btn" href="#songs">${ic("music")}كل الصرخات (${arNum(s.length)})</a></p>` : ""}`,
       cer: sec ? `<div class="unit-cer">${sec.pages.map((p, i) => `<a class="unit-cer-item" href="#guide/${p.id}"><span class="fun-badge" style="--k:${FUN[i % FUN.length]}">${ic(iconFor(p.title) || "flag")}</span><b>${esc(p.title)}</b>${ic("arrow", "go")}</a>`).join("")}</div>` : "",
     };
     return { items, panels };
@@ -523,22 +528,44 @@
   function whistle() { try { const A = new (window.AudioContext || window.webkitAudioContext)(); [0, .35].forEach((t) => { const o = A.createOscillator(), g = A.createGain(); o.frequency.value = 2200; o.connect(g); g.connect(A.destination); g.gain.setValueAtTime(.15, A.currentTime + t); g.gain.exponentialRampToValueAtTime(.001, A.currentTime + t + .3); o.start(A.currentTime + t); o.stop(A.currentTime + t + .3); }); } catch (e) {} }
 
   // ---------- songs ----------
-  let songType = "All";
+  let songType = "book", songQ = "";
+  const songNorm = (t) => (t || "").replace(/[\u064B-\u0652\u0640]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").toLowerCase();
+  const songList = () => SONGS.filter((s) => (songType === "book" ? s.book : !s.book) && (!songQ || songNorm(s.title + " " + s.lyrics).includes(songNorm(songQ))));
+  function drawSongs() { const l = songList(), g = document.getElementById("song-grid"); if (!g) return;
+    document.getElementById("song-count").textContent = songType === "book" ? `${arNum(l.length)} صرخة` : `${l.length} songs`;
+    g.innerHTML = l.length ? l.map(songCard).join("") : `<div class="empty">${ic("search")}<p>لا شيء بهذا الاسم. جرّب كلمة أخرى.</p></div>`; }
   function songs() {
-    const types = ["All", ...new Set(SONGS.map((s) => s.type))];
-    const list = SONGS.filter((s) => songType === "All" || s.type === songType);
-    return pageHead({ eyebrow: "Circle, campfire and closing", title: "Songs & yells", text: "Traditional songs, troop yells and originals written for this guide.", icon: "music", accent: "#0e9aa7" }) +
-      `<section class="section"><div class="wrap"><div class="filters"><div class="seg">${types.map((t) => `<button data-songtype="${esc(t)}" aria-pressed="${songType === t}">${esc(t)}</button>`).join("")}</div><span class="result-count">${list.length} songs</span></div>
-      <div class="grid reveal-anim">${list.map(songCard).join("")}</div></div></section>`;
+    const nb = SONGS.filter((s) => s.book).length, ne = SONGS.length - nb;
+    return pageHead({ eyebrow: "كتاب الصرخات", title: "الأناشيد والصرخات", text: `${arNum(nb)} صرخة وأنشودة من كتاب الصرخات، للحلقة والمخيم والسمر. ابحث بكلمة تتذكرها، أو دع الموقع يختار لك.`, icon: "music", accent: "#0e9aa7", rtl: true }) +
+      `<section class="section" dir="rtl" lang="ar"><div class="wrap">
+        <div class="song-tools">
+          <label class="song-search">${ic("search")}<input id="song-q" type="search" placeholder="ابحث: الضفادع، يا قائد، النار…" value="${esc(songQ)}" aria-label="ابحث في الصرخات"></label>
+          <button type="button" class="btn" id="song-random">${ic("shuffle")}صرخة عشوائية</button>
+        </div>
+        <div class="filters"><div class="seg"><button data-songtype="book" aria-pressed="${songType === "book"}">كتاب الصرخات (${arNum(nb)})</button>${ne ? `<button data-songtype="en" aria-pressed="${songType === "en"}">بالإنكليزية (${arNum(ne)})</button>` : ""}</div><span class="result-count" id="song-count"></span></div>
+        <div class="grid reveal-anim" id="song-grid"></div>
+        ${YELL_BOOK.credits ? `<p class="muted" style="margin-top:2rem">${ic("pen")}${esc(YELL_BOOK.credits)}</p>` : ""}
+      </div></section>`;
   }
   function songDetail(id) {
     const s = SONGS.find((x) => x.id === id); if (!s) return notFound();
+    if (s.book) {
+      const book = SONGS.filter((x) => x.book), i = book.indexOf(s), prev = book[i - 1], next = book[i + 1];
+      const body = s.lyrics.split(/\n\s*\n/).map((st) => `<div class="yell-stanza">${st.split("\n").map((l) => /^اللازمة/.test(l.trim()) ? `<p class="yell-chorus">${esc(l)}</p>` : `<p>${esc(l)}</p>`).join("")}</div>`).join("");
+      return pageHead({ eyebrow: `صرخة رقم ${arNum(s.num)} · كتاب الصرخات`, title: s.title, icon: "mic", accent: FUN[s.num % FUN.length], crumb: ["#songs", "الأناشيد والصرخات"], rtl: true }) +
+        `<section class="section" dir="rtl" lang="ar"><div class="wrap" style="max-width:860px">
+          <div class="actions" style="margin-bottom:1.2rem">${saveBtn("song:" + s.id, s.title, "#song/" + s.id)}<button type="button" class="btn ghost" id="yell-big">${ic("flame")}وضع السمر</button>${printBtn()}</div>
+          <div class="yell-sheet rv" id="yell-sheet" style="--c:${FUN[s.num % FUN.length]}"><span class="yell-num big">${arNum(s.num)}</span>${body}</div>
+          ${s.note ? `<div class="callout rv">${ic("hand")}<div>${esc(s.note)}</div></div>` : ""}
+          <div class="yell-nav">${next ? `<a class="btn" href="#song/${next.id}">${ic("arrow")}التالية: ${esc(next.title)}</a>` : "<span></span>"}${prev ? `<a class="btn ghost" href="#song/${prev.id}">السابقة: ${esc(prev.title)}${ic("back")}</a>` : ""}</div>
+        </div></section>`;
+    }
     return pageHead({ eyebrow: `${s.type} · ${s.origin}`, title: s.title, icon: s.type === "Yell" ? "mic" : "music", accent: "#0e9aa7", crumb: ["#songs", "Songs & yells"] }) +
       `<section class="section"><div class="wrap detail"><div>
         <div class="actions" style="margin-bottom:1.2rem">${saveBtn("song:" + s.id, s.title, "#song/" + s.id)}${printBtn()}</div>
         <div class="lyrics rv">${esc(s.lyrics)}</div>
         ${s.actions ? `<div class="callout rv">${ic("hand")}<div><b>How to lead it:</b> ${esc(s.actions)}</div></div>` : ""}
-      </div><aside><div class="panel"><dl class="facts"><dt>Type</dt><dd>${esc(s.type)}</dd><dt>Origin</dt><dd>${esc(s.origin)}</dd></dl><div style="margin-top:1rem;display:flex;flex-wrap:wrap;gap:.35rem">${s.ages.map((x) => AGE[x] ? `<a class="tag" style="background:${AGE[x].color};color:${AGE[x].ink};text-decoration:none" href="#age/${x}">${esc(AGE[x].name)}</a>` : "").join("")}</div></div></aside></div></section>`;
+      </div><aside><div class="panel"><dl class="facts"><dt>Type</dt><dd>${esc(s.type)}</dd><dt>Origin</dt><dd>${esc(s.origin)}</dd></dl></div></aside></div></section>`;
   }
 
   // ---------- toolkit ----------
@@ -605,7 +632,7 @@
       const active = pick(gamesFor(age, (g) => ok(g) && ["Active", "Icebreaker", "Wide game"].includes(g.type))) || pick(GAMES.filter(ok));
       const challenge = pick(gamesFor(age, (g) => ok(g) && ["Team challenge", "Skills", "Wide game", "Night game"].includes(g.type) && g !== active)) || pick(GAMES.filter(ok));
       const quiet = pick(gamesFor(age, (g) => g.type === "Quiet")) || GAMES.find((g) => g.id === "pass-squeeze");
-      const opener = pick(songsFor(age, (s) => ["Yell", "Action", "Repeat after me"].includes(s.type))) || SONGS[0];
+      const opener = pick(songsFor(age, (s) => (s.book || ["Yell", "Action", "Repeat after me"].includes(s.type)))) || SONGS[0];
       const closer = pick(songsFor(age, (s) => ["Campfire", "Quiet", "Round"].includes(s.type) && s.id !== "anthems-note")) || SONGS[0];
       const gb = age === "scouts" ? pick(SESSIONS.filter((s) => !s.outline && s.duration && s.duration <= 120)) : null;
       const ybItem = age === "cubs" && YB ? (() => { const st = pick(YB.stages), ar = pick(st.areas), it = pick(ar.items); return { st, ar, it }; })() : null;
@@ -764,6 +791,7 @@
   // ---------- after-render effects ----------
   let io;
   function effects() {
+    if (document.getElementById("song-grid")) drawSongs();
     if (io) io.disconnect();
     io = "IntersectionObserver" in window ? new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }), { rootMargin: "0px 0px -40px" }) : null;
     main.querySelectorAll(".rv").forEach((el, i) => { el.style.transitionDelay = `${(i % 6) * 0.05}s`; io ? io.observe(el) : el.classList.add("in"); });
@@ -807,7 +835,9 @@
     if (t.dataset.save) { toggleSave({ k: t.dataset.save, title: t.dataset.title, href: t.dataset.href }); const on = isSaved(t.dataset.save); t.setAttribute("aria-pressed", on); const ar = t.closest("[dir=rtl]"); t.querySelector("span").textContent = on ? (ar ? "محفوظة" : "Saved") : (ar ? "حفظ" : "Save"); }
     else if (t.hasAttribute("data-print")) window.print();
     else if (t.dataset.level) { gbLevel = t.dataset.level; main.innerHTML = greenbook(); effects(); }
-    else if (t.dataset.songtype) { songType = t.dataset.songtype; main.innerHTML = songs(); effects(); }
+    else if (t.dataset.songtype) { songType = t.dataset.songtype; document.querySelectorAll("[data-songtype]").forEach((x) => x.setAttribute("aria-pressed", String(x === t))); drawSongs(); }
+    else if (t.id === "song-random") { t.classList.remove("rolling"); void t.offsetWidth; t.classList.add("rolling"); const l = SONGS.filter((s) => s.book); if (l.length) setTimeout(() => { location.hash = "song/" + pick(l).id; }, 450); }
+    else if (t.id === "yell-big") { const sh = document.getElementById("yell-sheet"); sh.classList.toggle("big"); t.setAttribute("aria-pressed", sh.classList.contains("big")); }
     else if (t.dataset.cat !== undefined && t.classList.contains("cat")) { gf.cat = t.dataset.cat; drawGames(); }
     else if (t.dataset.lab) location.hash = "lab/" + t.dataset.lab;
     else if (t.hasAttribute("data-gen")) { const b = document.querySelector(".lab-grid [data-gen]"); if (b) { b.classList.remove("rolling"); void b.offsetWidth; b.classList.add("rolling"); } generate(); }
@@ -886,7 +916,7 @@
     if (t.id === "gf-age") { gf.age = t.value; drawGames(); }
     if (t.id === "gf-space") { gf.space = t.value; drawGames(); }
   });
-  document.addEventListener("input", (e) => { if (e.target.id === "gf-q") { gf.q = e.target.value; drawGames(); } if (e.target.id === "bdg-q") bdgFilter(); if (e.target.id === "res-q") { drawRes.n = 60; drawRes(); } if (e.target.id === "morse-in") document.getElementById("morse-out").textContent = toMorse(e.target.value); });
+  document.addEventListener("input", (e) => { if (e.target.id === "gf-q") { gf.q = e.target.value; drawGames(); } if (e.target.id === "bdg-q") bdgFilter(); if (e.target.id === "song-q") { songQ = e.target.value; drawSongs(); } if (e.target.id === "res-q") { drawRes.n = 60; drawRes(); } if (e.target.id === "morse-in") document.getElementById("morse-out").textContent = toMorse(e.target.value); });
   document.addEventListener("submit", (e) => {
     const f = e.target; if (f.id !== "search-form" && !f.hasAttribute("data-search")) return;
     e.preventDefault(); const q = (f.querySelector("input").value || "").trim(); if (q) location.hash = "search/" + encodeURIComponent(q);
