@@ -21,3 +21,7 @@
 
 # Group knowledge
 
+## Weekly meetings
+Units meet every Saturday at the group's local.
+- Winter time: from 3:00 to 5:00 pm.
+- Summer time: from 4:00 to 6:00 pm.

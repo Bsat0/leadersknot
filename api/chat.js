@@ -29,7 +29,7 @@ const CORE_RULES = `# Technical rules (always follow)
   Keep cells short with no line breaks inside them, and never put tables inside code blocks.`;
 
 function answerSystem() {
-  const custom = readMd("instructions.md") || "You are Ch. AI Leader, the assistant of The Leaders Knot website for the leaders of Saida One Group in the Lebanese Scout Association. Answer in English, briefly, from the site content.";
+  const custom = readMd("instructions.md") || "You are Knot AI, the assistant of The Leaders Knot website for the leaders of Saida One Group in the Lebanese Scout Association. Answer in English, briefly, from the site content.";
   return custom + "\n\n" + CORE_RULES;
 }
 
