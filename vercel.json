@@ -1,0 +1,7 @@
+{
+  "buildCommand": "echo Static site, nothing to build",
+  "outputDirectory": "LeadersKnot Website",
+  "functions": {
+    "api/chat.js": { "maxDuration": 60 }
+  }
+}
