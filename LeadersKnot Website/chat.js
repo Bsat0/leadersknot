@@ -1,6 +1,6 @@
-// The Leaders Knot · chatbot ("اسأل العقدة").
+// The Leaders Knot · chatbot ("Knot AI").
 // 1) Turns every data file the site loads into small searchable pieces ("chunks").
-// 2) For each question: asks /api/chat for search keywords, finds the best chunks,
+// 2) For each question: finds the best chunks locally (asking /api/chat for keywords only for non-Arabic questions),
 //    then asks /api/chat to answer from those chunks only (streamed).
 (function (root) {
   "use strict";
@@ -125,7 +125,7 @@
   if (typeof module !== "undefined" && module.exports) { module.exports = api; return; }
 
   // ---------- chat UI ----------
-  const CONTEXT_BUDGET = 40000; // characters of site content sent with each question
+  const CONTEXT_BUDGET = 18000; // characters of site content sent with each question
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let index = null;
@@ -135,18 +135,49 @@
     const inline = (s) => esc(s)
       .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
       .replace(/\[([^\]]+)\]\((#[^)\s]*)\)/g, (m, t, h) => `<a href="index.html${h}">${t}</a>`);
-    const lines = text.split("\n"); let html = "", list = null;
+    const lines = text.split("\n"); let html = "", list = null, tbl = [];
     const close = () => { if (list) { html += `</${list}>`; list = null; } };
+    // Markdown tables (| a | b |) become real tables with a "Copy table" button (pastes cleanly into Excel / Google Sheets).
+    const cells = (r) => r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+    const isSep = (r) => cells(r).every((c) => /^:?-{2,}:?$/.test(c));
+    const flushTable = () => {
+      if (!tbl.length) return;
+      const hasHead = tbl.length > 1 && isSep(tbl[1]);
+      const rows = tbl.filter((r) => !isSep(r)).map(cells);
+      const head = hasHead ? rows.shift() : null;
+      const width = Math.max(...rows.concat(head ? [head] : []).map((r) => r.length));
+      const row = (r, tag) => "<tr>" + Array.from({ length: width }, (_, i) => `<${tag}>${inline(r[i] || "")}</${tag}>`).join("") + "</tr>";
+      html += `<div class="tbl"><div class="tbl-scroll"><table dir="auto">${head ? "<thead>" + row(head, "th") + "</thead>" : ""}<tbody>${rows.map((r) => row(r, "td")).join("")}</tbody></table></div>` +
+        `<button type="button" class="copy-table"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg><span>Copy table</span></button></div>`;
+      tbl = [];
+    };
     for (const raw of lines) {
       const l = raw.trimEnd();
       let m;
+      if (/^\s*\|.*\|\s*$/.test(l)) { close(); tbl.push(l); continue; }
+      flushTable();
       if ((m = l.match(/^\s*[-*•]\s+(.*)/))) { if (list !== "ul") { close(); html += "<ul>"; list = "ul"; } html += `<li>${inline(m[1])}</li>`; }
       else if ((m = l.match(/^\s*(\d+|[٠-٩]+)[.)]\s+(.*)/))) { if (list !== "ol") { close(); html += "<ol>"; list = "ol"; } html += `<li>${inline(m[2])}</li>`; }
       else if ((m = l.match(/^#{1,4}\s+(.*)/))) { close(); html += `<h4>${inline(m[1])}</h4>`; }
       else if (!l.trim()) close();
       else { close(); html += `<p>${inline(l)}</p>`; }
     }
-    close(); return html;
+    close(); flushTable(); return html;
+  }
+
+  // Copies a table as both HTML and tab-separated text, so Excel, Google Sheets and Word all paste it into cells.
+  async function copyTable(btn) {
+    const table = btn.closest(".tbl").querySelector("table");
+    const tsv = [...table.rows].map((r) => [...r.cells].map((c) => c.innerText.replace(/[\t\n\r]+/g, " ").trim()).join("\t")).join("\n");
+    const htmlTable = `<table border="1">${table.innerHTML}</table>`;
+    const label = btn.querySelector("span");
+    try {
+      if (W.ClipboardItem && navigator.clipboard.write) {
+        await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([tsv], { type: "text/plain" }), "text/html": new Blob([htmlTable], { type: "text/html" }) })]);
+      } else { await navigator.clipboard.writeText(tsv); }
+      label.textContent = "Copied"; btn.classList.add("done");
+    } catch (e) { label.textContent = "Select the table and copy"; }
+    setTimeout(() => { label.textContent = "Copy table"; btn.classList.remove("done"); }, 2000);
   }
 
   function bubble(role, html) {
@@ -164,15 +195,19 @@
     } catch (e) { return []; }
   }
 
-  function pickContext(question, keywords) {
+  // Arabic questions search the (Arabic) site directly; others need Claude to translate them into Arabic keywords.
+  const isArabic = (s) => (s.match(/[\u0600-\u06FF]/g) || []).length >= (s.match(/[A-Za-z]/g) || []).length;
+
+  function pickContext(question, keywords, prevQuestion) {
     const seen = new Set(), picked = [];
-    const take = (list) => list.forEach((c) => { const k = c.href + "|" + c.title; if (!seen.has(k)) { seen.add(k); picked.push(c); } });
+    const take = (list, w) => list.forEach((c) => { const k = c.href + "|" + c.title; if (!seen.has(k)) { seen.add(k); if (w) c.score *= w; picked.push(c); } });
     take(index.search(keywords.join(" ") + " " + question, 14));
     keywords.slice(0, 12).forEach((k) => take(index.search(k, 3)));
+    if (prevQuestion) take(index.search(prevQuestion, 4), 0.5); // keeps the topic for follow-up questions
     picked.sort((a, b) => b.score - a.score);
     let used = 0; const ctx = [];
-    for (const c of picked) { const block = `[${c.src} · ${c.title}] (link: ${c.href})\n${c.text}`; if (used + block.length > CONTEXT_BUDGET) continue; ctx.push(block); used += block.length; c.used = true; }
-    return { context: ctx.join("\n\n---\n\n"), sources: picked.filter((c) => c.used) };
+    for (const c of picked) { const block = `[${c.src} · ${c.title}]${c.href ? ` (link: ${c.href})` : ""}\n${c.text}`; if (used + block.length > CONTEXT_BUDGET) continue; ctx.push(block); used += block.length; c.used = true; }
+    return { context: ctx.join("\n\n---\n\n"), sources: picked.filter((c) => c.used && c.href) };
   }
 
   async function ask(question) {
@@ -181,8 +216,11 @@
     const bot = bubble("bot", `<div class="typing"><i></i><i></i><i></i></div>`);
     let answer = "";
     try {
-      const keywords = await getKeywords(question);
-      const { context, sources } = pickContext(question, keywords);
+      // Only ask Claude for keywords when the local search can't handle the question on its own.
+      const needKeywords = !isArabic(question) || index.search(question, 3).length < 3;
+      const keywords = needKeywords ? await getKeywords(question) : [];
+      const prevQuestion = (history.filter((m) => m.role === "user").pop() || {}).content || "";
+      const { context, sources } = pickContext(question, keywords, prevQuestion);
       const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "answer", messages: history.slice(-8).concat([{ role: "user", content: question }]), context }) });
       if (!r.ok) {
         let msg = ""; try { msg = (await r.json()).error || ""; } catch (e) {}
@@ -215,11 +253,24 @@
   function autosize() { const t = $("q"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; }
 
   document.addEventListener("DOMContentLoaded", () => {
-    index = new Index(buildChunks());
+    const siteChunks = buildChunks();
+    index = new Index(siteChunks);
     $("count").textContent = index.chunks.length.toLocaleString("ar-LB");
+    // Add the group's own knowledge (chatbot/knowledge.md): every "## Heading" section becomes one searchable piece.
+    fetch("/api/chat?knowledge=1").then((r) => (r.ok ? r.json() : null)).then((j) => {
+      const text = (j && j.text) || ""; if (!text.trim()) return;
+      const extra = text.split(/^##\s+/m).slice(1).map((sec) => {
+        const nl = sec.indexOf("\n"), title = (nl < 0 ? sec : sec.slice(0, nl)).trim(), body = nl < 0 ? "" : sec.slice(nl + 1).trim();
+        return body ? { src: "Group knowledge", title, href: "", text: body.slice(0, 6000) } : null;
+      }).filter(Boolean);
+      if (!extra.length) return;
+      index = new Index(siteChunks.concat(extra));
+      $("count").textContent = index.chunks.length.toLocaleString("ar-LB");
+    }).catch(() => {});
     $("form").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q && !$("send").disabled) ask(q); });
     $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
     $("q").addEventListener("input", autosize);
+    $("log").addEventListener("click", (e) => { const b = e.target.closest(".copy-table"); if (b) copyTable(b); });
     document.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ask)));
     $("clear").addEventListener("click", () => { history.length = 0; $("log").innerHTML = ""; $("welcome").hidden = false; $("q").focus(); });
   });
