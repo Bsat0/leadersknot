@@ -332,6 +332,37 @@
     bot.appendChild(bar);
   }
 
+  // ---------- voice input (Web Speech API: Chrome, Edge, Safari, Android; hidden where unsupported) ----------
+  function setupVoice() {
+    const SR = W.SpeechRecognition || W.webkitSpeechRecognition;
+    if (!SR) return;
+    const mic = $("mic"), langBtn = $("lang");
+    mic.hidden = false; langBtn.hidden = false;
+    const LANGS = { ar: { code: "ar-LB", label: "ع", name: "Arabic" }, en: { code: "en-US", label: "EN", name: "English" } };
+    let lang = "ar"; try { lang = localStorage.getItem("knotVoiceLang") || "ar"; } catch (e) {}
+    const showLang = () => { const L = LANGS[lang]; langBtn.textContent = L.label; langBtn.title = langBtn.ariaLabel = "Voice language: " + L.name + " (tap to switch)"; };
+    showLang();
+    langBtn.addEventListener("click", () => { lang = lang === "ar" ? "en" : "ar"; try { localStorage.setItem("knotVoiceLang", lang); } catch (e) {} showLang(); if (rec) rec.stop(); });
+
+    let rec = null, base = "";
+    const stop = () => { mic.classList.remove("on"); mic.title = mic.ariaLabel = "Speak your question"; rec = null; };
+    mic.addEventListener("click", () => {
+      if (rec) { rec.stop(); return; }
+      rec = new SR(); rec.lang = LANGS[lang].code; rec.interimResults = true; rec.continuous = false;
+      base = $("q").value.trim(); base = base ? base + " " : "";
+      rec.onresult = (e) => {
+        let text = ""; for (const r of e.results) text += r[0].transcript;
+        $("q").value = base + text; autosize();
+      };
+      rec.onerror = (e) => {
+        if (e.error === "not-allowed" || e.error === "service-not-allowed") $("q").placeholder = "Allow the microphone in your browser to speak your question.";
+        else if (e.error === "no-speech") $("q").placeholder = "Didn't hear anything. Tap the mic and try again.";
+      };
+      rec.onend = () => { stop(); $("q").focus(); };
+      try { rec.start(); mic.classList.add("on"); mic.title = mic.ariaLabel = "Listening… tap to stop"; } catch (e) { stop(); }
+    });
+  }
+
   function autosize() { const t = $("q"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -352,6 +383,7 @@
     $("form").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q && !$("send").disabled) ask(q); });
     $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
     $("q").addEventListener("input", autosize);
+    setupVoice();
     $("log").addEventListener("click", (e) => { const b = e.target.closest(".copy-table"); if (b) copyTable(b); });
     document.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ask)));
     $("clear").addEventListener("click", () => { history.length = 0; $("log").innerHTML = ""; $("welcome").hidden = false; $("q").focus(); });
