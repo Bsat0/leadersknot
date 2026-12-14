@@ -13,8 +13,8 @@ const crypto = require("crypto");
 // Paste your Supabase Project URL and anon/publishable key below (Supabase → Project Settings → API).
 // The anon key is meant to be public; the database only lets it count questions (see chatbot/supabase-setup.sql).
 // NEVER put the service_role / secret key here. Leave both empty to turn the limit off.
-const SUPABASE_URL = "";
-const SUPABASE_ANON_KEY = "";
+const SUPABASE_URL = "https://rzcmwywhdxybbaedqdfc.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_PFgOCQm3FQQwoMV_-otoeQ_1HSjLwZe";
 const DAILY_LIMIT = 30; // questions per visitor per day (resets at midnight Beirut time)
 
 function visitorIp(req) {
@@ -31,7 +31,7 @@ async function useQuota(req) {
   try {
     const r = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/use_chat_quota", {
       method: "POST", signal: ctrl.signal,
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      headers: Object.assign({ apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" }, SUPABASE_ANON_KEY.startsWith("sb_") ? {} : { Authorization: "Bearer " + SUPABASE_ANON_KEY }),
       body: JSON.stringify({ p_ip_hash: ipHash, p_limit: DAILY_LIMIT }),
     });
     if (!r.ok) { console.error("quota check failed", r.status, await r.text()); return null; }
