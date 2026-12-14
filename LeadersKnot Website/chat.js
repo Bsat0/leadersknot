@@ -198,6 +198,10 @@
   // Arabic questions search the (Arabic) site directly; others need Claude to translate them into Arabic keywords.
   const isArabic = (s) => (s.match(/[\u0600-\u06FF]/g) || []).length >= (s.match(/[A-Za-z]/g) || []).length;
 
+  const SMALL_TALK = /^(hi+|hello|hey+|hiya|yo|good (morning|evening|afternoon|night)|thanks?( you)?|thank u|thx|ok(ay)?|cool|great|nice|bye|goodbye|who are you\??|what('s| is) your name\??|how are you\??|مرحبا|مرحباً|اهلا|أهلا|أهلاً|هلا|هلأ|سلام|السلام عليكم|صباح الخير|مساء الخير|شكرا|شكراً|يسلمو|تسلم|كيفك|مين انت|من أنت|باي)[\s!.,؟?😊🙏👋]*$/i;
+  const isSmallTalk = (q) => SMALL_TALK.test(q.trim());
+  const isPlanRequest = (q) => /\b(plan|program|programme|schedule|camp|meeting|session|evening|campfire|challenge|combine|mix)\b|خط[طّ]|برنامج|مخيم|اجتماع|سهرة|جلسة|تحد[يّ]|ادمج|دمج/i.test(q);
+
   function pickContext(question, keywords, prevQuestion) {
     const seen = new Set(), picked = [];
     const take = (list, w) => list.forEach((c) => { const k = c.href + "|" + c.title; if (!seen.has(k)) { seen.add(k); if (w) c.score *= w; picked.push(c); } });
@@ -205,6 +209,12 @@
     keywords.slice(0, 12).forEach((k) => take(index.search(k, 3)));
     if (prevQuestion) take(index.search(prevQuestion, 4), 0.5); // keeps the topic for follow-up questions
     picked.sort((a, b) => b.score - a.score);
+    // Only send pieces that match well, so simple questions carry a little context instead of filling the whole
+    // budget (that's what made them expensive). Planning requests mix many sources, so they may take more.
+    const plan = isPlanRequest(question);
+    const top = picked.length ? picked[0].score : 0, minScore = top * (plan ? 0.35 : 0.5), maxPieces = plan ? 12 : 8;
+    for (let i = picked.length - 1; i >= 0; i--) if (picked[i].score < minScore) picked.splice(i, 1);
+    picked.splice(maxPieces);
     let used = 0; const ctx = [];
     for (const c of picked) { const block = `[${c.src} · ${c.title}]${c.href ? ` (link: ${c.href})` : ""}\n${c.text}`; if (used + block.length > CONTEXT_BUDGET) continue; ctx.push(block); used += block.length; c.used = true; }
     return { context: ctx.join("\n\n---\n\n"), sources: picked.filter((c) => c.used && c.href) };
@@ -216,11 +226,13 @@
     const bot = bubble("bot", `<div class="typing"><i></i><i></i><i></i></div>`);
     let answer = "";
     try {
+      // Greetings, thanks and other small talk need no site content at all (that was most of their cost).
+      const small = isSmallTalk(question);
       // Only ask Claude for keywords when the local search can't handle the question on its own.
-      const needKeywords = !isArabic(question) || index.search(question, 3).length < 3;
+      const needKeywords = !small && (!isArabic(question) || index.search(question, 3).length < 3);
       const keywords = needKeywords ? await getKeywords(question) : [];
       const prevQuestion = (history.filter((m) => m.role === "user").pop() || {}).content || "";
-      const { context, sources } = pickContext(question, keywords, prevQuestion);
+      const { context, sources } = small ? { context: "", sources: [] } : pickContext(question, keywords, prevQuestion);
       const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "answer", messages: history.slice(-8).concat([{ role: "user", content: question }]), context }) });
       if (!r.ok) {
         if (r.status === 429) { let wait = 0; try { wait = (await r.clone().json()).retryAfter || 0; } catch (e) {} refreshAllowance(); throw new Error(limitMessage(wait)); }
