@@ -48,11 +48,15 @@ async function checkAllowance(hash) {
   return row ? { allowed: !!row.allowed, used: Number(row.used) || 0, budget: USAGE_BUDGET, retryAfter: row.retry_after_seconds || 0 } : null;
 }
 const usagePoints = (u) => u ? (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + OUTPUT_WEIGHT * (u.output_tokens || 0) : 0;
-// Saves the question and Knot AI's answer to Supabase (see chatbot/supabase-chat-logs.sql). Never blocks the chat.
-async function logChat(hash, chatId, question, answer, points, stopReason) {
-  await supabaseRpc("log_chat", { p_visitor: hash, p_chat_id: String(chatId || "").slice(0, 64), p_question: question, p_answer: answer, p_points: Math.round(points || 0), p_stop_reason: stopReason || null });
+// Records an answer's points; for real answers also the question (user_input) and answer (model_output).
+async function recordUsage(hash, points, chat) {
+  if (!(points > 0)) return;
+  const args = { p_ip_hash: hash, p_units: Math.round(points) };
+  if (chat) Object.assign(args, { p_user_input: chat.input, p_model_output: chat.output, p_chat_id: String(chat.id || "").slice(0, 64) || null });
+  const ok = await supabaseRpc("record_chat_usage", args);
+  // Database not updated yet (old 2-field function)? Still count the usage, just without the text.
+  if (!ok && chat) await supabaseRpc("record_chat_usage", { p_ip_hash: hash, p_units: Math.round(points) });
 }
-async function recordUsage(hash, points) { if (points > 0) await supabaseRpc("record_chat_usage", { p_ip_hash: hash, p_units: Math.round(points) }); }
 
 // The chatbot's editable rules and extra knowledge live in /chatbot/*.md (plain Markdown, edit them on GitHub).
 // HTML comments (<!-- ... -->) in those files are ignored.
@@ -191,8 +195,7 @@ module.exports = async function handler(req, res) {
         }
       }
       // Before ending, so the serverless function isn't frozen first.
-      const points = usagePoints(usage);
-      await Promise.all([recordUsage(hash, points), logChat(hash, body.chatId, question, answerText, points, stopReason)]);
+      await recordUsage(hash, usagePoints(usage), { input: question, output: answerText + (stopReason === "max_tokens" ? "\n[cut off: length limit]" : ""), id: body.chatId });
       res.end();
       return;
     }
