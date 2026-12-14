@@ -223,8 +223,8 @@
       const { context, sources } = pickContext(question, keywords, prevQuestion);
       const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "answer", messages: history.slice(-8).concat([{ role: "user", content: question }]), context }) });
       if (!r.ok) {
+        if (r.status === 429) { let wait = 0; try { wait = (await r.clone().json()).retryAfter || 0; } catch (e) {} refreshAllowance(); throw new Error(limitMessage(wait)); }
         let msg = ""; try { msg = (await r.json()).error || ""; } catch (e) {}
-        if (r.status === 429) throw new Error("You've reached today's limit of questions. Please try again tomorrow.");
         throw new Error(msg === "no_key" ? "المساعد غير مفعّل بعد: مفتاح Claude API غير موجود في إعدادات Vercel." : "تعذّر الوصول إلى المساعد. حاول مرة أخرى. " + msg);
       }
       const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
@@ -243,6 +243,7 @@
       if (!answer) answer = "لم أستطع الإجابة هذه المرة. حاول صياغة السؤال بطريقة أخرى.";
       bot.innerHTML = md(answer);
       addActions(bot, answer);
+      refreshAllowance();
       history.push({ role: "user", content: question }, { role: "assistant", content: answer });
     } catch (e) {
       bot.classList.add("err"); bot.innerHTML = `<p>${esc(e.message || "حدث خطأ.")}</p>`;
@@ -415,6 +416,21 @@
     });
   }
 
+  // ---------- usage allowance (rolling 3-hour window, checked on the server) ----------
+  const fmtWait = (sec) => { const m = Math.max(1, Math.ceil(sec / 60)); const h = Math.floor(m / 60); return h ? `${h} h ${m % 60} min` : `${m} min`; };
+  const limitMessage = (sec) => `You've used your Knot AI allowance for now. ${sec ? "Try again in " + fmtWait(sec) + "." : "Please try again a bit later."}`;
+  async function refreshAllowance() {
+    try {
+      const a = await fetch("/api/chat?allowance=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+      const box = $("allow"); if (!a || a.off || !box) return;
+      const pct = Math.min(100, Math.round((a.used / a.budget) * 100));
+      box.hidden = pct < 1;
+      box.querySelector("i").style.width = pct + "%";
+      box.classList.toggle("high", pct >= 80);
+      box.querySelector(".txt").textContent = pct >= 100 ? `Allowance used up · back in ${fmtWait(a.retryAfter)}` : `${pct}% of your 3-hour allowance used`;
+    } catch (e) {}
+  }
+
   function autosize() { const t = $("q"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -436,6 +452,7 @@
     $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
     $("q").addEventListener("input", autosize);
     setupVoice();
+    refreshAllowance();
     $("log").addEventListener("click", (e) => { const b = e.target.closest(".copy-table"); if (b) copyTable(b); });
     document.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ask)));
     $("clear").addEventListener("click", () => { history.length = 0; $("log").innerHTML = ""; $("welcome").hidden = false; $("q").focus(); });
