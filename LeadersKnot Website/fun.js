@@ -1,5 +1,5 @@
 /* Fun layer: trail passport (stamps for exploring), card tilt, drifting page-head icons,
-   a spin-the-wheel game picker and a quick leader quiz on the home page. */
+   a spin-the-wheel game picker on the home page. */
 (function () {
   "use strict";
   const ic = (n) => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
@@ -33,10 +33,9 @@
     ["res", "scroll", "#0e9aa7", "Librarian", "Browsed the portal resources"],
     ["lab", "spark", "#f28c38", "Idea maker", "Generated an Idea Lab plan"],
     ["wheel", "target", "#e5484d", "Lucky spin", "Spun the game wheel"],
-    ["quiz", "brain", "#c28a00", "Quiz champ", "Answered a quiz question right"],
     ["save", "bookmark", "#14342a", "Collector", "Saved something to My kit"],
   ];
-  const RANKS = [[0, "Tenderfoot"], [3, "Trail finder"], [6, "Pathmaker"], [9, "Campfire keeper"], [12, "Eagle leader"]];
+  const RANKS = [[0, "Tenderfoot"], [3, "Trail finder"], [6, "Pathmaker"], [9, "Campfire keeper"], [11, "Eagle leader"]];
   const KEY = "lg-stamps-v1";
   let got = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || []; } catch (e) { return []; } })();
   const rank = (n) => RANKS.filter((r) => n >= r[0]).pop()[1];
@@ -128,7 +127,7 @@
     head.prepend(box);
   }
 
-  // ---------- home: game wheel + quiz ----------
+  // ---------- home: game wheel ----------
   const CAT_AR = { "Icebreaker": ["كسر الجليد", "#f28c38"], "Active": ["حركية", "#e5484d"], "Team challenge": ["تحديات", "#7c5cff"], "Wide game": ["كبرى", "#26a44f"], "Night game": ["ليلية", "#3b4a8f"], "Skills": ["مهارات", "#c28a00"], "Quiet": ["هادئة", "#0e9aa7"] };
   function wheelHTML() {
     const cats = Object.keys(CAT_AR), n = cats.length, seg = 360 / n;
@@ -154,35 +153,8 @@
     }, calm ? 300 : 3200);
   }
 
-  function quizQ() {
-    const ages = (window.AGES || []).filter((a) => a.id !== "leaders");
-    const known = ages.filter((a) => ["beavers", "cubs", "scouts"].includes(a.id));
-    const games = window.GAMES || [];
-    const kinds = [
-      () => { const a = pick(known); return { q: `أيّ فرع شعاره «${a.motto}»؟`, ok: a.name, opts: shuffle(ages.map((x) => x.name)).filter((x, i, s) => s.indexOf(x) === i) }; },
-      () => { const a = pick(ages); return { q: `ما عمر أفراد فرع ${a.name} في صيدا ١؟`, ok: a.range, opts: [...new Set(ages.map((x) => x.range))] }; },
-      () => { const g = pick(games); const c = CAT_AR[g.type]; return { q: `لعبة «${g.title}» من أي فئة؟`, ok: c[0], opts: Object.values(CAT_AR).map((x) => x[0]) }; },
-    ];
-    const Q = pick(kinds)();
-    let opts = shuffle(Q.opts.filter((o) => o !== Q.ok)).slice(0, 3); opts = shuffle([Q.ok, ...opts]);
-    return { q: Q.q, ok: Q.ok, opts };
-  }
-  let quizScore = 0, quizN = 0;
-  function drawQuiz() {
-    const box = document.getElementById("quiz"); if (!box) return;
-    const Q = quizQ(); box.dataset.ok = Q.ok;
-    box.innerHTML = `<div class="quiz-top"><span class="eyebrow">${ic("brain")}Leader quiz</span><span class="quiz-score">${quizN ? `${quizScore} / ${quizN}` : "Test yourself"}</span></div>
-      <h3 dir="rtl" lang="ar">${esc(Q.q)}</h3><div class="quiz-opts" dir="rtl" lang="ar">${Q.opts.map((o) => `<button type="button" data-quiz="${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
-  }
   document.addEventListener("click", (e) => {
     const w = e.target.closest("#wheel-go"); if (w) return spin(w);
-    const b = e.target.closest("[data-quiz]"); if (!b) return;
-    const box = document.getElementById("quiz"), ok = b.dataset.quiz === box.dataset.ok;
-    if (box.classList.contains("answered")) return;
-    box.classList.add("answered"); quizN++;
-    box.querySelectorAll("[data-quiz]").forEach((x) => { if (x.dataset.quiz === box.dataset.ok) x.classList.add("right"); });
-    if (ok) { quizScore++; const r = b.getBoundingClientRect(); burst(r.left + r.width / 2, r.top, ["#26a44f", "#fef84d", "#fff"]); stamp("quiz"); } else b.classList.add("wrong");
-    setTimeout(() => { box.classList.remove("answered"); drawQuiz(); }, ok ? 1300 : 2200);
   });
 
   // ---------- enhance the page after each render ----------
@@ -191,9 +163,9 @@
     const h = location.hash.slice(1) || "home";
     if (/^home/.test(h) && !document.getElementById("wheel")) {
       const tiles = document.querySelector(".tiles"); if (!tiles) return;
-      const sec = document.createElement("section"); sec.className = "section tight";
-      sec.innerHTML = `<div class="wrap fun-grid">${wheelHTML()}<div class="quiz rv" id="quiz"></div></div>`;
-      tiles.closest(".wrap").after(sec); drawQuiz();
+      const sec = document.createElement("section"); sec.className = "section wheel-section";
+      sec.innerHTML = `<div class="wrap">${wheelHTML()}</div>`;
+      tiles.closest(".wrap").after(sec);
       sec.querySelectorAll(".rv").forEach((x) => x.classList.add("in"));
     }
   }

@@ -110,6 +110,36 @@
   @keyframes listen { 0%, 100% { box-shadow: 0 0 0 0 rgba(220,111,26,.45); } 50% { box-shadow: 0 0 0 8px rgba(220,111,26,0); } }
   .hint { text-align: center; color: var(--mute); font-size: .78rem; margin: .6rem 0 0; }
 
+  /* AI Idea Lab */
+  .top-acts { display: flex; gap: .4rem; }
+  button.back { background: #fff; cursor: pointer; }
+  .lab { text-align: left; margin: 0 0 2rem; }
+  .lab-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .7rem; margin-bottom: .8rem; }
+  .lab-head b { font-size: 1.15rem; color: var(--pine); font-weight: 800; }
+  .lab-head small { color: var(--mute); font-size: .9rem; }
+  .gens { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; }
+  .gen { --c: var(--ember); display: flex; flex-direction: column; align-items: flex-start; gap: .25rem; text-align: left; cursor: pointer; font: inherit; color: var(--ink); background: #fff; border: 1px solid var(--hair); border-radius: 16px; padding: .8rem .85rem .85rem; transition: transform .2s var(--ease), border-color .2s, box-shadow .2s; }
+  .gen:hover { transform: translateY(-2px); border-color: var(--c); box-shadow: 0 8px 22px -12px var(--c); }
+  .gen[aria-pressed="true"] { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); background: color-mix(in srgb, var(--c) 6%, #fff); }
+  .gico { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; font-size: 1.15rem; background: color-mix(in srgb, var(--c, #f28c38) 14%, #fff); flex-shrink: 0; }
+  .gen b { font-weight: 800; font-size: .97rem; margin-top: .25rem; }
+  .gen small { color: var(--mute); font-size: .82rem; line-height: 1.4; }
+  .gen-form { --c: var(--ember); margin-top: .8rem; border: 1px solid var(--hair); border-top: 3px solid var(--c); border-radius: 18px; padding: 1rem; background: var(--soft); animation: in .25s var(--ease) both; }
+  .gf-head { display: flex; gap: .7rem; align-items: center; margin-bottom: .9rem; }
+  .gf-head b { display: block; color: var(--pine); font-weight: 800; } .gf-head small { color: var(--mute); font-size: .86rem; }
+  .gf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
+  .gf { display: flex; flex-direction: column; gap: .25rem; font-size: .84rem; font-weight: 700; color: var(--mute); min-width: 0; }
+  .gf.wide { grid-column: 1 / -1; }
+  .gf select, .gf input { font: inherit; font-size: .97rem; font-weight: 500; color: var(--ink); background: #fff; border: 1px solid var(--hair); border-radius: 12px; padding: .55rem .7rem; width: 100%; min-width: 0; }
+  .gf select:focus, .gf input:focus { outline: 2px solid var(--pine-3); outline-offset: 1px; }
+  .gf-go { margin-top: .9rem; width: 100%; border: 0; cursor: pointer; font: inherit; font-weight: 800; font-size: 1rem; color: #fff; background: var(--pine); border-radius: 999px; padding: .75rem 1rem; transition: background .2s, transform .2s var(--ease); }
+  .gf-go:hover { background: var(--pine-2); transform: translateY(-1px); }
+  .or { display: flex; align-items: center; gap: .8rem; color: var(--mute); font-size: .85rem; font-weight: 700; margin: 0 0 .9rem; }
+  .or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--hair); }
+  .gen-label { margin: 0; }
+  .gen-tag { --c: var(--ember); display: inline-block; font-weight: 800; color: var(--pine); background: #fff; border: 1px solid color-mix(in srgb, var(--c) 45%, #fff); border-radius: 999px; padding: .05rem .6rem; margin-inline-end: .3rem; font-size: .9rem; }
+  @media (max-width: 760px) { .gens { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 420px) { .gf-grid { grid-template-columns: 1fr; } .gen small { display: none; } .top-acts .back:last-child { display: none; } }
   @keyframes tie { to { stroke-dashoffset: 0; } }
   @keyframes show { to { opacity: 1; } }
   @keyframes in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -130,7 +160,7 @@
       <span class="brand-mark" aria-hidden="true"><svg class="knot" viewBox="0 0 32 32"><path class="ra" d="M2 10H17a5 5 0 0 1 0 10H2"/><path class="rb" d="M30 13H15a5 5 0 0 0 0 10H30"/><path class="gap a" d="M14.5 20H8"/><path class="ra" d="M14.5 20H8"/></svg></span>
       <span><b>The Leaders <em>Knot</em></b><small>Saida 1 Scouts</small></span>
     </a>
-    <a class="back" href="index.html#home">العودة إلى الموقع</a>
+    <div class="top-acts"><button type="button" class="back" id="open-lab">✨ Idea Lab</button><a class="back" href="index.html#home">العودة إلى الموقع</a></div>
   </div>
 </header>
 
@@ -139,6 +169,12 @@
     <div class="mark" aria-hidden="true"><svg class="knot" viewBox="0 0 32 32"><path class="ra" d="M2 10H17a5 5 0 0 1 0 10H2"/><path class="rb" d="M30 13H15a5 5 0 0 0 0 10H30"/><path class="gap" d="M14.5 20H8"/><path class="ra" d="M14.5 20H8"/></svg></div>
     <h1 dir="ltr">Knot AI</h1>
     <p>مساعد ذكي يجيبك ويبتكر لك من محتوى الموقع: يخطّط اجتماعات وسهرات ومخيمات، ويدمج الألعاب والصرخات والجلسات من الدفاتر ودليل القائد والموارد. يبحث في <b id="count">…</b> قطعة من المحتوى.</p>
+    <section class="lab" dir="ltr" aria-label="Idea Lab">
+      <div class="lab-head"><b>✨ Idea Lab</b><small>Pick a generator. Knot AI builds it from the site's games, yells and books.</small></div>
+      <div class="gens" id="gens"></div>
+      <form class="gen-form" id="gen-form" hidden></form>
+    </section>
+    <div class="or" dir="ltr"><span>or ask anything</span></div>
     <div class="chips" dir="ltr">
       <button type="button" data-ask="Plan a full 2-hour weekly meeting for Green units (boy scouts or girl scouts) using games, yells and sessions from the site"><span class="ico">🗓️</span>Plan a Green weekly meeting</button>
       <button type="button" data-ask="What are the requirements of the Candidate stage in the Yellow Book?"><span class="ico">📒</span>Yellow Book: Candidate stage requirements</button>

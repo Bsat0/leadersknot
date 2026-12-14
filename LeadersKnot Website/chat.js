@@ -210,9 +210,9 @@
     return { context: ctx.join("\n\n---\n\n"), sources: picked.filter((c) => c.used && c.href) };
   }
 
-  async function ask(question) {
+  async function ask(question, label, gen) {
     $("q").value = ""; autosize(); $("send").disabled = true; $("q").disabled = true;
-    bubble("user", `<p>${esc(question).replace(/\n/g, "<br>")}</p>`);
+    bubble("user", label ? `<p class="gen-label">${label}</p>` : `<p>${esc(question).replace(/\n/g, "<br>")}</p>`);
     const bot = bubble("bot", `<div class="typing"><i></i><i></i><i></i></div>`);
     let answer = "";
     try {
@@ -241,7 +241,7 @@
       }
       if (!answer) answer = "لم أستطع الإجابة هذه المرة. حاول صياغة السؤال بطريقة أخرى.";
       bot.innerHTML = md(answer);
-      addActions(bot, answer);
+      addActions(bot, answer, gen);
       history.push({ role: "user", content: question }, { role: "assistant", content: answer });
     } catch (e) {
       bot.classList.add("err"); bot.innerHTML = `<p>${esc(e.message || "حدث خطأ.")}</p>`;
@@ -254,6 +254,7 @@
     copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
     wa: '<svg viewBox="0 0 24 24"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.6L3 21z"/><path d="M9 9.5c.3 2.2 2.3 4.3 4.6 4.8l1.2-1.2 1.7.8c-.2 1-1 1.7-2 1.7C11.5 15.6 8.4 12.5 8.4 9.5c0-1 .7-1.8 1.7-2l.8 1.7z"/></svg>',
     word: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13l1.2 5 1.8-4 1.8 4L14 13"/></svg>',
+    again: '<svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>',
     pdf: '<svg viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>',
   };
 
@@ -297,7 +298,7 @@
     setTimeout(() => { span.textContent = old; btn.classList.remove("done"); }, 1800);
   }
 
-  function addActions(bot, answer) {
+  function addActions(bot, answer, gen) {
     const bar = document.createElement("div");
     bar.className = "acts";
     const mk = (key, label, fn) => {
@@ -327,6 +328,7 @@
       w.document.write(docFor(answer).replace("</body>", "<script>onload=()=>setTimeout(()=>print(),300)<\/script></body>"));
       w.document.close();
     });
+    if (gen) mk("again", "Another idea", () => { const g = Object.assign({}, gen, { again: (gen.again || 0) + 1 }); runGen(g); });
     bot.appendChild(bar);
   }
 
@@ -361,6 +363,102 @@
     });
   }
 
+  // ---------- AI Idea Lab: the site's 8 Idea Lab generators, built by Knot AI from the site's content ----------
+  const UNITS = [["beavers", "Beavers (القنادس) 4–6"], ["cubs", "Cubs & Brownies (الزهرات والجراميز) 7–11"], ["scouts", "Scouts & Guides (الكشافة والمرشدات) 11–15"], ["pioneers", "Pioneers (الرائدات) 16–18"], ["rovers", "Rovers (الجوالة) 16+"]];
+  const unitName = (id) => (UNITS.find((u) => u[0] === id) || UNITS[2])[1];
+  const pickOne = (a) => (a && a.length ? a[Math.floor(Math.random() * a.length)] : "");
+  const GENS = [
+    { id: "meeting", ico: "🧩", name: "Meeting builder", c: "#f28c38", blurb: "A full timed meeting: games, yell, skill and reflection.", btn: "Build my meeting", fields: ["unit", "len", "theme", "place"] },
+    { id: "spark", ico: "🎲", name: "Spark machine", c: "#7c5cff", blurb: "A surprise mission, place, twist and reward, turned into an activity.", btn: "Spin", fields: ["unit"] },
+    { id: "theme", ico: "🚩", name: "Theme night", c: "#e5484d", blurb: "A story world for a meeting, campfire or camp day.", btn: "New theme", fields: ["unit", "event", "theme"] },
+    { id: "remix", ico: "🔀", name: "Game remixer", c: "#26a44f", blurb: "A fresh version of a game from the site.", btn: "Remix it", fields: ["game", "unit"] },
+    { id: "term", ico: "🗓️", name: "Term planner", c: "#0e9aa7", blurb: "Week-by-week plan following the unit's book.", btn: "Plan the term", fields: ["unit", "weeks"] },
+    { id: "reflect", ico: "💬", name: "Reflection questions", c: "#3b82f6", blurb: "Questions to close a meeting or campfire.", btn: "Give me questions", fields: ["unit", "topic"] },
+    { id: "rainy", ico: "☔", name: "Rainy day rescue", c: "#64748b", blurb: "The plan fell through? An indoor plan right now.", btn: "Rescue me", fields: ["unit", "rlen"] },
+    { id: "service", ico: "❤️", name: "Service project", c: "#da2f6b", blurb: "A community service project the unit can run.", btn: "Give me a project", fields: ["unit"] },
+  ];
+  function fieldHtml(f, p) {
+    const sel = (id, label, opts, v) => `<label class="gf"><span>${label}</span><select id="g-${id}">${opts.map(([k, t]) => `<option value="${esc(k)}"${String(k) === String(v) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+    const themes = ((W.IDEAS || {}).themes || []).map((t) => [t.name, t.name]);
+    const games = (W.GAMES || []).map((g) => [g.id, g.title]);
+    switch (f) {
+      case "unit": return sel("unit", "Unit", UNITS, p.get("age") || "scouts");
+      case "len": return sel("len", "Duration", [["60", "1 hour"], ["90", "1.5 hours"], ["120", "2 hours"]], p.get("len") || "120");
+      case "rlen": return sel("rlen", "Time available", [["30", "30 minutes"], ["60", "1 hour"], ["90", "1.5 hours"]], "60");
+      case "theme": return sel("theme", "Theme", [["surprise", "Surprise me"], ["none", "No theme"]].concat(themes), "surprise");
+      case "place": return sel("place", "Place", [["both", "Indoor and outdoor"], ["indoor", "Indoor only"], ["outdoor", "Outdoor only"]], "both");
+      case "event": return sel("event", "For", [["meeting", "A weekly meeting"], ["campfire", "A campfire evening"], ["camp", "A camp day"]], "meeting");
+      case "weeks": return sel("weeks", "Weeks", [["8", "8"], ["10", "10"], ["12", "12"], ["14", "14"]], "10");
+      case "game": return sel("game", "Game", [["", "Random game"]].concat(games), p.get("game") || "");
+      case "topic": return `<label class="gf"><span>Topic (optional)</span><input id="g-topic" type="text" dir="auto" placeholder="e.g. teamwork, the scout law, today's hike"></label>`;
+    }
+    return "";
+  }
+  function openGen(id, p) {
+    const g = GENS.find((x) => x.id === id); if (!g) return;
+    p = p || new URLSearchParams();
+    document.querySelectorAll(".gen").forEach((b) => b.setAttribute("aria-pressed", b.dataset.gen === id));
+    const form = $("gen-form");
+    form.style.setProperty("--c", g.c);
+    form.innerHTML = `<div class="gf-head"><span class="gico">${g.ico}</span><div><b>${g.name}</b><small>${g.blurb}</small></div></div>
+      <div class="gf-grid">${g.fields.map((f) => fieldHtml(f, p)).join("")}
+      <label class="gf wide"><span>Anything else? (optional)</span><input id="g-notes" type="text" dir="auto" placeholder="Group size, materials, a goal, a place…"></label></div>
+      <button type="submit" class="gf-go">✨ ${g.btn}</button>`;
+    form.dataset.gen = id; form.hidden = false;
+    form.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  const v = (id) => { const el = $("g-" + id); return el ? el.value.trim() : ""; };
+  function readGen(id) {
+    const o = { id };
+    ["unit", "len", "rlen", "theme", "place", "event", "weeks", "game", "topic", "notes"].forEach((k) => { const x = v(k); if (x) o[k] = x; });
+    if (id === "theme" && (!o.theme || o.theme === "surprise" || o.theme === "none")) o.theme = pickOne(((W.IDEAS || {}).themes || []).map((t) => t.name)) || "";
+    if (id === "meeting" && o.theme === "surprise") o.theme = pickOne(((W.IDEAS || {}).themes || []).map((t) => t.name)) || "";
+    if (id === "spark") { const I = W.IDEAS || {}; o.mission = pickOne(I.missions); o.setting = pickOne(I.settings); o.twist = pickOne(I.twists); o.reward = pickOne(I.rewards); }
+    if (id === "remix" && !o.game) o.game = (pickOne(W.GAMES || []) || {}).id || "";
+    return o;
+  }
+  function genPrompt(o) {
+    const u = unitName(o.unit), game = (W.GAMES || []).find((x) => x.id === o.game);
+    const tail = (o.notes ? `\nExtra details from the leader: ${o.notes}` : "") + (o.again ? `\nGive a clearly different idea from your previous answer${o.again > 1 ? "s" : ""}.` : "");
+    switch (o.id) {
+      case "meeting": return `Idea Lab · Meeting builder. Build a complete ${o.len || 120}-minute weekly meeting for ${u}. ${o.theme && o.theme !== "none" ? `Theme: «${o.theme}». Tie the games and story to it.` : "No theme."} Place: ${o.place === "indoor" ? "indoor only" : o.place === "outdoor" ? "outdoor only" : "indoor and outdoor"}. Use games, yells and book sessions from the site for this unit: an energetic opening game, a yell, a skill block taken from the unit's book, a main challenge game, and a reflection question. Give the program table, then materials and safety tips.${tail}`;
+      case "spark": return `Idea Lab · Spark machine. Turn these four random ingredients into one ready-to-run activity for ${u}: mission «${o.mission}», place «${o.setting}», twist «${o.twist}», reward «${o.reward}». Base it on a game or session from the site where you can. Give: the story hook, how to play step by step, time, materials, and how to adapt it for a smaller group.${tail}`;
+      case "theme": return `Idea Lab · Theme night. Build a story world for ${o.event === "campfire" ? "a campfire evening" : o.event === "camp" ? "a full camp day" : "a weekly meeting"} for ${u} around the theme «${o.theme}». Give: the story and the leaders' roles, how to dress up the place, 3 games from the site reskinned for the story, a yell from the site to use, the final challenge and the closing. ${o.event === "camp" ? "Include a day schedule table." : "Include the program table."}${tail}`;
+      case "remix": return `Idea Lab · Game remixer. Take the site's game «${game ? game.title : o.game}» and create 3 new versions of it for ${u}: one with a story theme, one with a rule twist, and one for a different place (indoor, night or water). For each: name, what changes, how to play, materials. Link the original game.${tail}`;
+      case "term": return `Idea Lab · Term planner. Plan a ${o.weeks || 10}-week term for ${u}, following the stages and sessions of this unit's book on the site (link each session you use). Give a table with: week, focus, book session or badge work, main game, and a yell. Include one outing and one service activity, and end with a celebration or ceremony week.${tail}`;
+      case "reflect": return `Idea Lab · Reflection questions. Give 6 short reflection questions for the end of a meeting or campfire with ${u}${o.topic ? `, about «${o.topic}»` : ""}. Match the age, tie them to the scout law or promise where it fits (from the site), and add one tip on how to run the reflection circle. Write the questions in Arabic, with an English translation under each.${tail}`;
+      case "rainy": return `Idea Lab · Rainy day rescue. The outdoor plan is cancelled. Build a ${o.rlen || 60}-minute indoor plan for ${u} right now, using indoor games, yells and quiet activities from the site that need little or no material. Give the program table and a short list of what to grab.${tail}`;
+      case "service": return `Idea Lab · Service project. Suggest a community service project ${u} can run in Saida over 2–4 meetings. Give: the idea and why it fits the age, the steps meeting by meeting, roles for the patrols, materials, safety, and how to reflect on it after. Link any related badge or book session from the site.${tail}`;
+    }
+    return "";
+  }
+  function genLabel(o) {
+    const g = GENS.find((x) => x.id === o.id), game = (W.GAMES || []).find((x) => x.id === o.game);
+    const bits = [unitName(o.unit).split(" (")[0]];
+    if (o.len) bits.push(o.len / 60 + (o.len == 60 ? " hour" : " hours"));
+    if (o.rlen) bits.push(o.rlen + " min");
+    if (o.weeks) bits.push(o.weeks + " weeks");
+    if (o.theme && o.theme !== "none" && o.id !== "spark") bits.push("«" + o.theme + "»");
+    if (o.event && o.event !== "meeting") bits.push(o.event === "camp" ? "camp day" : "campfire");
+    if (game) bits.push("«" + game.title + "»");
+    if (o.topic) bits.push(o.topic);
+    if (o.id === "spark") bits.push("«" + o.mission + "»");
+    if (o.notes) bits.push(o.notes);
+    return `<span class="gen-tag" style="--c:${g.c}">${g.ico} ${g.name}${o.again ? " · another idea" : ""}</span> ${bits.map(esc).join(" · ")}`;
+  }
+  function runGen(o) { if ($("send").disabled) return; ask(genPrompt(o), genLabel(o), o); }
+  function setupLab() {
+    const box = $("gens"); if (!box) return;
+    box.innerHTML = GENS.map((g) => `<button type="button" class="gen" data-gen="${g.id}" style="--c:${g.c}" aria-pressed="false"><span class="gico">${g.ico}</span><b>${g.name}</b><small>${g.blurb}</small></button>`).join("");
+    box.addEventListener("click", (e) => { const b = e.target.closest(".gen"); if (b) openGen(b.dataset.gen); });
+    $("gen-form").addEventListener("submit", (e) => { e.preventDefault(); const id = $("gen-form").dataset.gen; if (id) runGen(readGen(id)); });
+    const lab = $("open-lab");
+    if (lab) lab.addEventListener("click", () => { $("welcome").hidden = false; $("welcome").scrollIntoView({ behavior: "smooth" }); });
+    // chat.html?lab=meeting&age=scouts opens a generator (links from the site's units and games)
+    const p = new URLSearchParams(location.search);
+    if (p.get("lab")) openGen(p.get("lab"), p);
+  }
+
   function autosize() { const t = $("q"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; }
 
   document.addEventListener("DOMContentLoaded", () => {
@@ -383,6 +481,7 @@
     $("q").addEventListener("input", autosize);
     setupVoice();
     $("log").addEventListener("click", (e) => { const b = e.target.closest(".copy-table"); if (b) copyTable(b); });
+    setupLab();
     document.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ask)));
     $("clear").addEventListener("click", () => { history.length = 0; $("log").innerHTML = ""; $("welcome").hidden = false; $("q").focus(); });
   });

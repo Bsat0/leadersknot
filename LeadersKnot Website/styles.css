@@ -524,14 +524,13 @@ label.pop { animation: pop .45s cubic-bezier(.3,1.6,.5,1); }
 }
 /* (old rule that hid the name on small phones removed) */
 html, body { overflow-x: clip; }
-/* the full nav needs ~1360px; below that use the menu button */
-@media (max-width: 1520px) {
+/* the full nav shows from 1180px; below that use the menu button */
+@media (max-width: 1179px) {
   .menu-btn { display: block; }
   .nav { display: none; position: absolute; top: 66px; left: 0; right: 0; flex-direction: column; background: var(--pine); padding: .5rem 1.25rem 1rem; box-shadow: 0 20px 30px rgba(0,0,0,.2); }
   .nav.open { display: flex; animation: drop .25s var(--ease); }
   .search { margin-left: auto; }
 }
-@media (min-width: 1521px) and (max-width: 1600px) { .nav a { padding: .48rem .55rem; font-size: .88rem; } .search input { width: 140px; } }
 .brand > span:last-child { min-width: 0; overflow: hidden; }
 @media (max-width: 600px) { .brand { flex: 1 1 auto; } .search { flex: 0 1 120px; } }
 
@@ -582,9 +581,7 @@ html, body { overflow-x: clip; }
 @keyframes sealIn { from { transform: scale(2) rotate(-30deg); opacity: 0; } }
 .stamp b { font-size: .88rem; } .stamp small { font-size: .74rem; color: var(--muted); }
 
-/* home: wheel + quiz */
-.fun-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 1.2rem; }
-@media (max-width: 900px) { .fun-grid { grid-template-columns: 1fr; } }
+/* home: game wheel */
 .fun-row { display: flex; gap: 1.6rem; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 1.4rem; box-shadow: var(--sh); }
 @media (max-width: 600px) { .fun-row { flex-direction: column; text-align: center; } }
 .wheel-box { position: relative; flex: none; width: 230px; height: 230px; }
@@ -596,16 +593,6 @@ html, body { overflow-x: clip; }
 .wheel-side h2 { margin: .3rem 0; }
 .wheel-result { display: grid; gap: .2rem; margin-top: 1rem; padding: .8rem 1rem; border-radius: 14px; text-decoration: none; color: inherit; background: color-mix(in srgb, var(--k) 10%, #fff); border: 2px solid var(--k); animation: toastIn .5s cubic-bezier(.3,1.6,.5,1); }
 .wheel-result small { color: var(--k); font-weight: 800; } .wheel-result b { font-size: 1.15rem; } .wheel-result span { font-size: .9rem; color: var(--muted); }
-.quiz { background: linear-gradient(160deg, #3b4a8f, #7c5cff); color: #fff; border-radius: 24px; padding: 1.4rem; box-shadow: var(--sh); display: flex; flex-direction: column; }
-.quiz .eyebrow { color: #ffe08a; }
-.quiz-top { display: flex; justify-content: space-between; align-items: center; }
-.quiz-score { background: rgba(255,255,255,.15); border-radius: 99px; padding: .15rem .7rem; font-weight: 800; font-size: .85rem; }
-.quiz h3 { color: #fff; margin: 1rem 0; font-size: 1.2rem; line-height: 1.5; }
-.quiz-opts { display: grid; gap: .5rem; }
-.quiz-opts button { font: inherit; font-weight: 700; text-align: start; padding: .65rem .9rem; border-radius: 12px; border: 2px solid rgba(255,255,255,.25); background: rgba(255,255,255,.1); color: #fff; cursor: pointer; transition: transform .15s, background .2s; }
-.quiz-opts button:hover { background: rgba(255,255,255,.2); transform: translateX(-3px); }
-.quiz-opts .right { background: #26a44f !important; border-color: #26a44f; animation: pillPop .5s; }
-.quiz-opts .wrong { background: #e5484d !important; border-color: #e5484d; animation: shake .4s; }
 @keyframes shake { 25% { transform: translateX(6px); } 75% { transform: translateX(-6px); } }
 @media (prefers-reduced-motion: reduce) { .drift { display: none; } .wheel { transition: none; } }
 @media print { .trail-pill, .stamp-toast, .passport, .drift { display: none !important; } }
@@ -671,7 +658,6 @@ html, body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) { .bm-spark, .brand-mark .bm-dot { animation: none; } }
 .brand small { white-space: nowrap; display: block; }
 .brand b { font-size: 1.22rem; }
-@media (min-width: 1521px) and (max-width: 1700px) { .brand small { display: none; } .search input { width: 120px; } .search input:focus { width: 170px; } .nav a { padding: .48rem .5rem; } }
 @media (max-width: 600px) { .bm-unit { display: none; } }
 
 /* ---------- The Leaders Knot logo: a reef knot of two ropes ---------- */
@@ -760,7 +746,7 @@ html, body { overflow-x: clip; }
 /* header: the name never shrinks; wide screens get a wider header so the full menu fits */
 .top-in .brand { flex: none !important; min-width: auto; }
 .top-in .brand b { overflow: visible; text-overflow: clip; }
-@media (min-width: 1521px) { .top-in { max-width: 1440px; } }
+
 /* small phones: keep the name, shrink the header search to an icon that opens when tapped */
 @media (max-width: 400px) {
   .top-in .search { flex: 0 0 42px !important; width: 42px; transition: flex-basis .3s; }
@@ -774,3 +760,33 @@ html, body { overflow-x: clip; }
 /* home hero never wider than the screen */
 .hero-in > div { min-width: 0; }
 .hero-search { max-width: min(560px, 100%); }
+
+/* game wheel: own breathing room under the home tiles, centred card */
+.wheel-section { padding-top: clamp(2.5rem, 6vw, 4rem); }
+.wheel-section .fun-row { max-width: 900px; margin: 0 auto; gap: clamp(1.6rem, 5vw, 3.5rem); padding: clamp(1.6rem, 4vw, 2.6rem) clamp(1.4rem, 4vw, 3rem); background: linear-gradient(135deg, var(--card) 55%, color-mix(in srgb, var(--ember) 8%, var(--card))); }
+.wheel-section .wheel-box { width: 250px; height: 250px; margin-top: 10px; }
+.wheel-section .wheel-side { flex: 1; min-width: 0; }
+.wheel-section .wheel-side p { margin-bottom: 1.1rem; }
+@media (max-width: 600px) { .wheel-section .wheel-box { width: 220px; height: 220px; } .wheel-section .wheel-side { width: 100%; } }
+.ai-banner { display: flex; align-items: center; gap: .9rem; margin-bottom: 1.2rem; padding: .9rem 1.1rem; border-radius: 16px; text-decoration: none; color: var(--pine); background: color-mix(in srgb, var(--ember) 10%, var(--card)); border: 1.5px solid color-mix(in srgb, var(--ember) 45%, transparent); transition: transform .2s var(--ease), box-shadow .2s; }
+.ai-banner:hover { transform: translateY(-2px); box-shadow: var(--sh); }
+.ai-banner > span:nth-child(2) { flex: 1; display: grid; } .ai-banner b { font-weight: 800; } .ai-banner small { color: var(--muted); }
+.ai-banner > svg { width: 20px; height: 20px; flex: none; }
+
+/* full nav in the top bar from 1180px: the header uses the screen width, and items get compact as space shrinks */
+@media (min-width: 1180px) {
+  .top-in { width: min(1480px, 100% - 2rem); max-width: none; }
+  .nav { gap: .05rem; }
+}
+@media (min-width: 1180px) and (max-width: 1560px) {
+  .brand small { display: none; }
+  .nav a { padding: .45rem .5rem; font-size: .86rem; gap: .32rem; }
+  .search input { width: 130px; } .search input:focus { width: 190px; }
+  .search kbd { display: none; }
+}
+@media (min-width: 1180px) and (max-width: 1380px) {
+  .nav a:not(.nav-lab) svg { display: none; }
+  .nav a { padding: .45rem .55rem; }
+  .search input { width: 40px; padding-right: 0; cursor: pointer; } .search input::placeholder { color: transparent; }
+  .search input:focus { width: 170px; cursor: text; } .search input:focus::placeholder { color: #9aa49f; }
+}
