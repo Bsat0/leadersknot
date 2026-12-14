@@ -7,6 +7,48 @@ const API = "https://api.anthropic.com/v1/messages";
 
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
+
+// ---------- Usage limit per visitor (Supabase): a budget of points in any rolling 3-hour window ----------
+// Points per answer = input tokens + 5 × output tokens, as reported by Claude. See chatbot/supabase-setup.sql.
+// The publishable (anon) key is meant to be public: the database only lets it check and record usage.
+// NEVER put the service_role / secret key here. Leave URL or key empty to turn the limit off.
+const SUPABASE_URL = "https://rzcmwywhdxybbaedqdfc.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_PFgOCQm3FQQwoMV_-otoeQ_1HSjLwZe";
+const USAGE_BUDGET = 450000;   // points per visitor per window
+const WINDOW_MINUTES = 180;    // 3 hours
+const OUTPUT_WEIGHT = 5;       // an output token counts as 5 input tokens
+
+function visitorHash(req) {
+  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  const ip = fwd || String(req.headers["x-real-ip"] || "") || "unknown";
+  return crypto.createHash("sha256").update("knot-ai:" + ip).digest("hex").slice(0, 40);
+}
+
+async function supabaseRpc(fn, args) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 3000);
+  try {
+    const r = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/" + fn, {
+      method: "POST", signal: ctrl.signal,
+      headers: Object.assign({ apikey: SUPABASE_ANON_KEY, "Content-Type": "application/json" }, SUPABASE_ANON_KEY.startsWith("sb_") ? {} : { Authorization: "Bearer " + SUPABASE_ANON_KEY }),
+      body: JSON.stringify(args),
+    });
+    if (!r.ok) { console.error("supabase", fn, r.status, await r.text()); return null; }
+    const txt = await r.text(); return txt ? JSON.parse(txt) : true;
+  } catch (e) { console.error("supabase", fn, e.message); return null; }
+  finally { clearTimeout(t); }
+}
+
+// { allowed, used, budget, retryAfter } — or null when the limit is off or Supabase can't be reached
+// (then the chatbot keeps working rather than blocking everyone).
+async function checkAllowance(hash) {
+  const rows = await supabaseRpc("check_chat_allowance", { p_ip_hash: hash, p_budget: USAGE_BUDGET, p_window_minutes: WINDOW_MINUTES });
+  const row = Array.isArray(rows) && rows[0];
+  return row ? { allowed: !!row.allowed, used: Number(row.used) || 0, budget: USAGE_BUDGET, retryAfter: row.retry_after_seconds || 0 } : null;
+}
+const usagePoints = (u) => u ? (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + OUTPUT_WEIGHT * (u.output_tokens || 0) : 0;
+async function recordUsage(hash, points) { if (points > 0) await supabaseRpc("record_chat_usage", { p_ip_hash: hash, p_units: Math.round(points) }); }
 
 // The chatbot's editable rules and extra knowledge live in /chatbot/*.md (plain Markdown, edit them on GitHub).
 // HTML comments (<!-- ... -->) in those files are ignored.
@@ -60,6 +102,13 @@ async function callClaude(key, payload) {
 }
 
 module.exports = async function handler(req, res) {
+  // GET /api/chat?allowance=1 → how much of this visitor's 3-hour allowance is used (for the bar under the chat box).
+  if (req.method === "GET" && req.query && req.query.allowance) {
+    res.setHeader("Cache-Control", "no-store");
+    const a = await checkAllowance(visitorHash(req));
+    res.status(200).json(a ? { used: a.used, budget: a.budget, retryAfter: a.retryAfter, windowMinutes: WINDOW_MINUTES } : { off: true });
+    return;
+  }
   // GET /api/chat?knowledge=1 → the group knowledge file, which the chat page adds to its search index.
   if (req.method === "GET" && req.query && req.query.knowledge) {
     res.setHeader("Cache-Control", "public, s-maxage=60, stale-while-revalidate=300");
@@ -87,6 +136,7 @@ module.exports = async function handler(req, res) {
       });
       const j = await r.json();
       if (!r.ok) { res.status(502).json({ error: (j.error && j.error.message) || "upstream error" }); return; }
+      await recordUsage(visitorHash(req), usagePoints(j.usage));
       const text = (j.content || []).map((c) => c.text || "").join("");
       let keywords = [];
       try { keywords = JSON.parse((text.match(/\[[\s\S]*\]/) || ["[]"])[0]); } catch (e) { keywords = text.split(/[,\n،]/); }
@@ -96,6 +146,9 @@ module.exports = async function handler(req, res) {
     }
 
     if (body.mode === "answer") {
+      const hash = visitorHash(req);
+      const allowance = await checkAllowance(hash);
+      if (allowance && !allowance.allowed) { res.status(429).json({ error: "limit", retryAfter: allowance.retryAfter }); return; }
       const context = String(body.context || "").slice(0, 20000);
       const last = messages[messages.length - 1];
       last.content = `<site_content>\n${context || "(لا توجد مقتطفات مطابقة)"}\n</site_content>\n\nسؤال القائد:\n${last.content}`;
@@ -113,8 +166,24 @@ module.exports = async function handler(req, res) {
         res.status(502).json({ error: msg }); return;
       }
       res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" });
-      const reader = r.body.getReader();
-      for (;;) { const { done, value } = await reader.read(); if (done) break; res.write(Buffer.from(value)); }
+      // Pass the stream through to the page, and read Claude's token counts from it on the way.
+      const reader = r.body.getReader(), dec = new TextDecoder();
+      let pending = "", usage = {};
+      for (;;) {
+        const { done, value } = await reader.read(); if (done) break;
+        res.write(Buffer.from(value));
+        pending += dec.decode(value, { stream: true });
+        const lines = pending.split("\n"); pending = lines.pop();
+        for (const line of lines) {
+          if (!line.startsWith("data:")) continue;
+          try {
+            const ev = JSON.parse(line.slice(5));
+            if (ev.type === "message_start" && ev.message && ev.message.usage) Object.assign(usage, ev.message.usage);
+            if (ev.type === "message_delta" && ev.usage) Object.assign(usage, ev.usage);
+          } catch (e) {}
+        }
+      }
+      await recordUsage(hash, usagePoints(usage)); // before ending, so the serverless function isn't frozen first
       res.end();
       return;
     }

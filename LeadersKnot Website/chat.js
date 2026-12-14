@@ -198,6 +198,10 @@
   // Arabic questions search the (Arabic) site directly; others need Claude to translate them into Arabic keywords.
   const isArabic = (s) => (s.match(/[\u0600-\u06FF]/g) || []).length >= (s.match(/[A-Za-z]/g) || []).length;
 
+  const SMALL_TALK = /^(hi+|hello|hey+|hiya|yo|good (morning|evening|afternoon|night)|thanks?( you)?|thank u|thx|ok(ay)?|cool|great|nice|bye|goodbye|who are you\??|what('s| is) your name\??|how are you\??|مرحبا|مرحباً|اهلا|أهلا|أهلاً|هلا|هلأ|سلام|السلام عليكم|صباح الخير|مساء الخير|شكرا|شكراً|يسلمو|تسلم|كيفك|مين انت|من أنت|باي)[\s!.,؟?😊🙏👋]*$/i;
+  const isSmallTalk = (q) => SMALL_TALK.test(q.trim());
+  const isPlanRequest = (q) => /\b(plan|program|programme|schedule|camp|meeting|session|evening|campfire|challenge|combine|mix)\b|خط[طّ]|برنامج|مخيم|اجتماع|سهرة|جلسة|تحد[يّ]|ادمج|دمج/i.test(q);
+
   function pickContext(question, keywords, prevQuestion) {
     const seen = new Set(), picked = [];
     const take = (list, w) => list.forEach((c) => { const k = c.href + "|" + c.title; if (!seen.has(k)) { seen.add(k); if (w) c.score *= w; picked.push(c); } });
@@ -205,6 +209,12 @@
     keywords.slice(0, 12).forEach((k) => take(index.search(k, 3)));
     if (prevQuestion) take(index.search(prevQuestion, 4), 0.5); // keeps the topic for follow-up questions
     picked.sort((a, b) => b.score - a.score);
+    // Only send pieces that match well, so simple questions carry a little context instead of filling the whole
+    // budget (that's what made them expensive). Planning requests mix many sources, so they may take more.
+    const plan = isPlanRequest(question);
+    const top = picked.length ? picked[0].score : 0, minScore = top * (plan ? 0.35 : 0.5), maxPieces = plan ? 12 : 8;
+    for (let i = picked.length - 1; i >= 0; i--) if (picked[i].score < minScore) picked.splice(i, 1);
+    picked.splice(maxPieces);
     let used = 0; const ctx = [];
     for (const c of picked) { const block = `[${c.src} · ${c.title}]${c.href ? ` (link: ${c.href})` : ""}\n${c.text}`; if (used + block.length > CONTEXT_BUDGET) continue; ctx.push(block); used += block.length; c.used = true; }
     return { context: ctx.join("\n\n---\n\n"), sources: picked.filter((c) => c.used && c.href) };
@@ -216,13 +226,16 @@
     const bot = bubble("bot", `<div class="typing"><i></i><i></i><i></i></div>`);
     let answer = "";
     try {
+      // Greetings, thanks and other small talk need no site content at all (that was most of their cost).
+      const small = isSmallTalk(question);
       // Only ask Claude for keywords when the local search can't handle the question on its own.
-      const needKeywords = !isArabic(question) || index.search(question, 3).length < 3;
+      const needKeywords = !small && (!isArabic(question) || index.search(question, 3).length < 3);
       const keywords = needKeywords ? await getKeywords(question) : [];
       const prevQuestion = (history.filter((m) => m.role === "user").pop() || {}).content || "";
-      const { context, sources } = pickContext(question, keywords, prevQuestion);
+      const { context, sources } = small ? { context: "", sources: [] } : pickContext(question, keywords, prevQuestion);
       const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "answer", messages: history.slice(-8).concat([{ role: "user", content: question }]), context }) });
       if (!r.ok) {
+        if (r.status === 429) { let wait = 0; try { wait = (await r.clone().json()).retryAfter || 0; } catch (e) {} refreshAllowance(); throw new Error(limitMessage(wait)); }
         let msg = ""; try { msg = (await r.json()).error || ""; } catch (e) {}
         throw new Error(msg === "no_key" ? "المساعد غير مفعّل بعد: مفتاح Claude API غير موجود في إعدادات Vercel." : "تعذّر الوصول إلى المساعد. حاول مرة أخرى. " + msg);
       }
@@ -242,6 +255,7 @@
       if (!answer) answer = "لم أستطع الإجابة هذه المرة. حاول صياغة السؤال بطريقة أخرى.";
       bot.innerHTML = md(answer);
       addActions(bot, answer, gen);
+      refreshAllowance();
       history.push({ role: "user", content: question }, { role: "assistant", content: answer });
     } catch (e) {
       bot.classList.add("err"); bot.innerHTML = `<p>${esc(e.message || "حدث خطأ.")}</p>`;
@@ -263,6 +277,13 @@
     const d = document.createElement("div"); d.innerHTML = md(answer);
     d.querySelectorAll(".copy-table").forEach((b) => b.remove());
     d.querySelectorAll("a[href]").forEach((a) => { a.href = new URL(a.getAttribute("href"), location.href).href; });
+    return d.innerHTML;
+  }
+  // Export body without the heading that already became the document title.
+  function bodyHtml(answer) {
+    const d = document.createElement("div"); d.innerHTML = exportHtml(answer);
+    const h = d.querySelector("h4"); if (h && h.textContent.trim() === titleOf(answer)) h.remove();
+    d.querySelectorAll("p, li, h4, th, td").forEach((x) => x.setAttribute("dir", "auto")); // Arabic lines align right, English left
     return d.innerHTML;
   }
   const titleOf = (answer) => ((answer.match(/^#{1,4}\s+(.+)$/m) || [])[1] || "Knot AI answer").replace(/\*\*/g, "").trim();
@@ -289,8 +310,55 @@
     th,td{border:1px solid #c9d3ce;padding:6px 8px;text-align:start;vertical-align:top}th{background:#eef2f0;color:#14342a}
     a{color:#2b6350}`;
   const docFor = (answer) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(titleOf(answer))}</title><style>${PAGE_CSS}</style></head>` +
-    `<body dir="auto"><h1>${esc(titleOf(answer))}</h1><p class="meta">Knot AI · The Leaders Knot · ${new Date().toLocaleDateString("en-GB")}</p>${exportHtml(answer)}</body></html>`;
+    `<body dir="auto"><h1>${esc(titleOf(answer))}</h1><p class="meta">Knot AI · The Leaders Knot · ${new Date().toLocaleDateString("en-GB")}</p>${bodyHtml(answer)}</body></html>`;
   const fileName = (answer, ext) => titleOf(answer).replace(/[\\/:*?"<>|#]+/g, "").slice(0, 60).trim() + "." + ext;
+
+  // The site logo (reef knot) + name, shown at the top of downloaded PDFs.
+  const PDF_HEADER = `<div class="pdf-head"><span class="pdf-mark"><svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-width="3.2"><path stroke="#f28c38" d="M2 10H17a5 5 0 0 1 0 10H2"/><path stroke="#f6efe0" d="M30 13H15a5 5 0 0 0 0 10H30"/><path stroke="#14342a" stroke-width="6.5" d="M14.5 20H8"/><path stroke="#f28c38" d="M14.5 20H8"/></svg></span>` +
+    `<span class="pdf-brand"><b>The Leaders <em>Knot</em></b><small>Saida One Group</small></span></div>`;
+  const PDF_CSS = `body{margin:0;background:#fff}
+    .pdf-page{width:700px;padding:4px 0;margin:0;background:#fff;color:#17231d;font-family:Tajawal,Arial,sans-serif;font-size:14px;line-height:1.7}
+    .pdf-head{display:flex;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:18px;border-bottom:2px solid #14342a}
+    .pdf-mark{width:46px;height:46px;border-radius:13px;background:#14342a;display:flex;align-items:center;justify-content:center;border:2px solid #b8763f;box-sizing:border-box}
+    .pdf-brand b{display:block;font-family:"Bricolage Grotesque",Tajawal,sans-serif;font-size:20px;color:#14342a;line-height:1.1}
+    .pdf-brand b em{font-style:normal;color:#f28c38}
+    .pdf-brand small{color:#69756f;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+    h1{font-size:22px;font-weight:800;color:#14342a;margin:0 0 2px}.pdf-meta{color:#69756f;font-size:12px;margin:0 0 16px}
+    h4{font-size:16px;color:#14342a;margin:14px 0 6px}p{margin:0 0 8px}b{color:#14342a}
+    ul,ol{margin:4px 0 10px;padding-inline-start:22px}a{color:#2b6350;text-decoration:none;font-weight:700}
+    table{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0 12px}
+    th,td{border:1px solid #c9d3ce;padding:6px 8px;text-align:start;vertical-align:top}th{background:#eef2f0;color:#14342a}`;
+
+  // Renders the answer in a hidden left-to-right frame (so the right-to-left site can't shift it and Arabic keeps
+  // its spacing), turns it into an A4 PDF with html2pdf (hosted in vendor/), and downloads it.
+  async function makePdf(answer) {
+    const lib = new URL("vendor/html2pdf.bundle.min.js", location.href).href;
+    const page = PDF_HEADER + `<h1 dir="auto">${esc(titleOf(answer))}</h1><p class="pdf-meta">Knot AI · ${new Date().toLocaleDateString("en-GB")}</p>` + bodyHtml(answer);
+    const f = document.createElement("iframe");
+    f.setAttribute("aria-hidden", "true"); f.tabIndex = -1;
+    f.style.cssText = "position:fixed;left:-10000px;top:0;width:718px;height:1100px;border:0;visibility:hidden";
+    f.srcdoc = `<!DOCTYPE html><html dir="ltr"><head><meta charset="utf-8">` +
+      `<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">` +
+      `<style>${PDF_CSS}</style><script src="${lib}"><\/script></head><body><div class="pdf-page" id="page">${page}</div></body></html>`;
+    const loaded = new Promise((res) => { f.onload = res; });
+    document.body.appendChild(f);
+    try {
+      await loaded;
+      const fw = f.contentWindow;
+      if (!fw.html2pdf) throw new Error("pdf library didn't load");
+      try { await fw.document.fonts.ready; } catch (e) {}
+      // Options are rebuilt inside the frame: the library checks for arrays from its own window.
+      const blob = await fw.html2pdf().set(fw.JSON.parse(JSON.stringify({
+        margin: [10, 10, 12, 10],
+        image: { type: "jpeg", quality: 0.95 },
+        html2canvas: { scale: 2, backgroundColor: "#ffffff", foreignObjectRendering: true },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+        pagebreak: { mode: ["css", "legacy"], avoid: ["tr", "h4", ".pdf-head"] },
+      }))).from(fw.document.getElementById("page")).outputPdf("blob");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileName(answer, "pdf");
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } finally { f.remove(); }
+  }
 
   function flash(btn, text) {
     const span = btn.querySelector("span"), old = span.textContent;
@@ -321,12 +389,11 @@
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       flash(b, "Downloaded");
     });
-    mk("pdf", "PDF", (b) => {
-      // Opens the answer alone in a print view; choose "Save as PDF" there.
-      const w = W.open("", "_blank");
-      if (!w) { flash(b, "Allow pop-ups"); return; }
-      w.document.write(docFor(answer).replace("</body>", "<script>onload=()=>setTimeout(()=>print(),300)<\/script></body>"));
-      w.document.close();
+    mk("pdf", "PDF", async (b) => {
+      const span = b.querySelector("span"); span.textContent = "Preparing…"; b.disabled = true;
+      try { await makePdf(answer); span.textContent = "PDF"; flash(b, "Downloaded"); }
+      catch (e) { console.error("PDF failed:", e); span.textContent = "PDF"; flash(b, "Couldn't make PDF"); }
+      b.disabled = false;
     });
     if (gen) mk("again", "Another idea", () => { const g = Object.assign({}, gen, { again: (gen.again || 0) + 1 }); runGen(g); });
     bot.appendChild(bar);
@@ -361,6 +428,28 @@
       rec.onend = () => { stop(); $("q").focus(); };
       try { rec.start(); mic.classList.add("on"); mic.title = mic.ariaLabel = "Listening… tap to stop"; } catch (e) { stop(); }
     });
+  }
+
+  // ---------- usage allowance (rolling 3-hour window, checked on the server) ----------
+  const fmtWait = (sec) => { const m = Math.max(1, Math.ceil(sec / 60)); const h = Math.floor(m / 60); return h ? `${h} h ${m % 60} min` : `${m} min`; };
+  const limitMessage = (sec) => `You've used your Knot AI allowance for now. ${sec ? "Try again in " + fmtWait(sec) + "." : "Please try again a bit later."}`;
+  const PLAN_POINTS = 19000, QUESTION_POINTS = 9500; // typical usage measured on the live chatbot
+  const fmtNum = (n) => Math.round(n).toLocaleString("en-US");
+  async function refreshAllowance() {
+    try {
+      const a = await fetch("/api/chat?allowance=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
+      const box = $("allow"); if (!a || a.off || !box) return;
+      const used = Math.min(a.used, a.budget), left = Math.max(0, a.budget - a.used);
+      const leftPct = Math.round((left / a.budget) * 100);
+      box.hidden = false;
+      box.classList.toggle("high", leftPct <= 20);
+      box.querySelectorAll(".bar i").forEach((i) => { i.style.width = leftPct + "%"; });
+      box.querySelector(".txt").textContent = left > 0 ? `${leftPct}% of your allowance left` : `Allowance used up · back in ${fmtWait(a.retryAfter)}`;
+      $("aUsed").textContent = `${fmtNum(used)} of ${fmtNum(a.budget)} points`;
+      $("aLeft").textContent = left > 0 ? `${fmtNum(left)} points (${leftPct}%)` : `none · back in ${fmtWait(a.retryAfter)}`;
+      const plans = Math.floor(left / PLAN_POINTS), qs = Math.floor(left / QUESTION_POINTS);
+      $("aEq").textContent = left > 0 ? (plans >= 1 ? `${plans} full plan${plans > 1 ? "s" : ""} or ${qs} questions` : qs >= 1 ? `${qs} question${qs > 1 ? "s" : ""}` : "one short question") : "–";
+    } catch (e) {}
   }
 
   // ---------- AI Idea Lab: the site's 8 Idea Lab generators, built by Knot AI from the site's content ----------
@@ -464,7 +553,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     const siteChunks = buildChunks();
     index = new Index(siteChunks);
-    $("count").textContent = index.chunks.length.toLocaleString("ar-LB");
+    $("count").textContent = index.chunks.length.toLocaleString("en-US");
     // Add the group's own knowledge (chatbot/knowledge.md): every "## Heading" section becomes one searchable piece.
     fetch("/api/chat?knowledge=1").then((r) => (r.ok ? r.json() : null)).then((j) => {
       const text = (j && j.text) || ""; if (!text.trim()) return;
@@ -474,12 +563,15 @@
       }).filter(Boolean);
       if (!extra.length) return;
       index = new Index(siteChunks.concat(extra));
-      $("count").textContent = index.chunks.length.toLocaleString("ar-LB");
+      $("count").textContent = index.chunks.length.toLocaleString("en-US");
     }).catch(() => {});
     $("form").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q && !$("send").disabled) ask(q); });
     $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
     $("q").addEventListener("input", autosize);
     setupVoice();
+    refreshAllowance();
+    $("allowBtn").addEventListener("click", () => { const p = $("allowPanel"), open = p.hidden; p.hidden = !open; $("allowBtn").setAttribute("aria-expanded", String(open)); if (open) refreshAllowance(); });
+    document.addEventListener("click", (e) => { if (!e.target.closest("#allow")) { $("allowPanel").hidden = true; $("allowBtn").setAttribute("aria-expanded", "false"); } });
     $("log").addEventListener("click", (e) => { const b = e.target.closest(".copy-table"); if (b) copyTable(b); });
     setupLab();
     document.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ask)));

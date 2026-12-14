@@ -108,6 +108,21 @@
   #lang:hover { color: var(--pine); background: var(--soft); }
   #mic:focus-visible, #lang:focus-visible { box-shadow: 0 0 0 3px rgba(43,99,80,.35); }
   @keyframes listen { 0%, 100% { box-shadow: 0 0 0 0 rgba(220,111,26,.45); } 50% { box-shadow: 0 0 0 8px rgba(220,111,26,0); } }
+  .allow { position: relative; width: min(760px, 100%); margin: .55rem auto 0; display: flex; justify-content: center; }
+  #allowBtn { display: inline-flex; align-items: center; gap: .5rem; font: inherit; font-size: .76rem; color: var(--mute); background: transparent; border: 0; cursor: pointer; padding: .15rem .5rem; border-radius: 999px; }
+  #allowBtn:hover { background: var(--soft); color: var(--pine); }
+  #allowBtn svg { width: 13px; height: 13px; }
+  .allow .bar { display: block; width: 110px; height: 5px; border-radius: 99px; background: var(--soft-2); overflow: hidden; }
+  .allow .bar i { display: block; height: 100%; width: 100%; background: var(--pine-3); border-radius: 99px; transition: width .4s var(--ease); }
+  .allow.high .bar i { background: var(--ember-2); }
+  .allow-panel { position: absolute; bottom: calc(100% + .6rem); left: 50%; transform: translateX(-50%); width: min(320px, 92vw); background: #fff; border: 1px solid var(--hair); border-radius: 16px;
+    box-shadow: 0 14px 40px rgba(20,52,42,.14); padding: 1rem 1.1rem; text-align: left; direction: ltr; font-size: .85rem; color: var(--ink); z-index: 5; }
+  .allow-panel b { display: block; color: var(--pine); font-size: .95rem; margin-bottom: .6rem; }
+  .allow-big .bar { width: 100%; height: 8px; margin-bottom: .7rem; }
+  .allow-panel dl { display: grid; grid-template-columns: auto 1fr; gap: .3rem .9rem; margin: 0 0 .7rem; }
+  .allow-panel dt { color: var(--mute); }
+  .allow-panel dd { margin: 0; font-weight: 700; }
+  .allow-panel p { margin: 0; color: var(--mute); font-size: .78rem; line-height: 1.5; }
   .hint { text-align: center; color: var(--mute); font-size: .78rem; margin: .6rem 0 0; }
 
   /* AI Idea Lab */
@@ -168,7 +183,7 @@
   <section id="welcome">
     <div class="mark" aria-hidden="true"><svg class="knot" viewBox="0 0 32 32"><path class="ra" d="M2 10H17a5 5 0 0 1 0 10H2"/><path class="rb" d="M30 13H15a5 5 0 0 0 0 10H30"/><path class="gap" d="M14.5 20H8"/><path class="ra" d="M14.5 20H8"/></svg></div>
     <h1 dir="ltr">Knot AI</h1>
-    <p>مساعد ذكي يجيبك ويبتكر لك من محتوى الموقع: يخطّط اجتماعات وسهرات ومخيمات، ويدمج الألعاب والصرخات والجلسات من الدفاتر ودليل القائد والموارد. يبحث في <b id="count">…</b> قطعة من المحتوى.</p>
+    <p dir="ltr">A smart assistant that answers and creates from the site's content: it plans meetings, campfire evenings and camps, and mixes games, yells and sessions from the books, the leader's guide and the resources. It searches <b id="count">…</b> pieces of content.</p>
     <section class="lab" dir="ltr" aria-label="Idea Lab">
       <div class="lab-head"><b>✨ Idea Lab</b><small>Pick a generator. Knot AI builds it from the site's games, yells and books.</small></div>
       <div class="gens" id="gens"></div>
@@ -195,7 +210,20 @@
     <button type="button" id="mic" hidden title="Speak your question" aria-label="Speak your question"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
     <button type="submit" id="send" aria-label="إرسال"><svg viewBox="0 0 24 24"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></button>
   </form>
-  <p class="hint">المساعد يعتمد على محتوى الموقع ويعلّم الأفكار الجديدة، وقد يخطئ أحياناً. راجع المصادر قبل الاعتماد عليه.</p>
+  <div id="allow" class="allow" dir="ltr" hidden>
+    <button type="button" id="allowBtn" aria-expanded="false" aria-controls="allowPanel"><span class="bar"><i></i></span><span class="txt"></span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button>
+    <div id="allowPanel" class="allow-panel" hidden>
+      <b>Your Knot AI allowance</b>
+      <div class="allow-big"><span class="bar"><i></i></span></div>
+      <dl>
+        <dt>Used</dt><dd id="aUsed">–</dd>
+        <dt>Left</dt><dd id="aLeft">–</dd>
+        <dt>That's about</dt><dd id="aEq">–</dd>
+      </dl>
+      <p>Every answer uses points, and bigger answers like full plans use more. Points used more than 3 hours ago come back automatically.</p>
+    </div>
+  </div>
+  <p class="hint" dir="ltr">Knot AI can make mistakes. Check important details.</p>
 </div>
 
 <script src="data/ages.js" defer></script>
