@@ -224,6 +224,7 @@
       const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "answer", messages: history.slice(-8).concat([{ role: "user", content: question }]), context }) });
       if (!r.ok) {
         let msg = ""; try { msg = (await r.json()).error || ""; } catch (e) {}
+        if (r.status === 429) throw new Error("You've reached today's limit of questions. Please try again tomorrow.");
         throw new Error(msg === "no_key" ? "المساعد غير مفعّل بعد: مفتاح Claude API غير موجود في إعدادات Vercel." : "تعذّر الوصول إلى المساعد. حاول مرة أخرى. " + msg);
       }
       const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";

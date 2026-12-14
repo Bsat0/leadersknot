@@ -7,6 +7,39 @@ const API = "https://api.anthropic.com/v1/messages";
 
 const fs = require("fs");
 const path = require("path");
+const crypto = require("crypto");
+
+// ---------- Daily question limit per visitor (Supabase) ----------
+// Paste your Supabase Project URL and anon/publishable key below (Supabase → Project Settings → API).
+// The anon key is meant to be public; the database only lets it count questions (see chatbot/supabase-setup.sql).
+// NEVER put the service_role / secret key here. Leave both empty to turn the limit off.
+const SUPABASE_URL = "";
+const SUPABASE_ANON_KEY = "";
+const DAILY_LIMIT = 30; // questions per visitor per day (resets at midnight Beirut time)
+
+function visitorIp(req) {
+  const fwd = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
+  return fwd || String(req.headers["x-real-ip"] || "") || "unknown";
+}
+
+// Counts one question and returns { allowed, used }, or null if the limit is off or Supabase can't be reached
+// (then the chatbot keeps working rather than blocking everyone).
+async function useQuota(req) {
+  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) return null;
+  const ipHash = crypto.createHash("sha256").update("knot-ai:" + visitorIp(req)).digest("hex").slice(0, 40);
+  const ctrl = new AbortController(); const t = setTimeout(() => ctrl.abort(), 3000);
+  try {
+    const r = await fetch(SUPABASE_URL.replace(/\/$/, "") + "/rest/v1/rpc/use_chat_quota", {
+      method: "POST", signal: ctrl.signal,
+      headers: { apikey: SUPABASE_ANON_KEY, Authorization: "Bearer " + SUPABASE_ANON_KEY, "Content-Type": "application/json" },
+      body: JSON.stringify({ p_ip_hash: ipHash, p_limit: DAILY_LIMIT }),
+    });
+    if (!r.ok) { console.error("quota check failed", r.status, await r.text()); return null; }
+    const row = (await r.json())[0];
+    return row ? { allowed: !!row.allowed, used: row.used } : null;
+  } catch (e) { console.error("quota check error", e.message); return null; }
+  finally { clearTimeout(t); }
+}
 
 // The chatbot's editable rules and extra knowledge live in /chatbot/*.md (plain Markdown, edit them on GitHub).
 // HTML comments (<!-- ... -->) in those files are ignored.
@@ -96,6 +129,8 @@ module.exports = async function handler(req, res) {
     }
 
     if (body.mode === "answer") {
+      const quota = await useQuota(req);
+      if (quota && !quota.allowed) { res.status(429).json({ error: "limit", limit: DAILY_LIMIT }); return; }
       const context = String(body.context || "").slice(0, 20000);
       const last = messages[messages.length - 1];
       last.content = `<site_content>\n${context || "(لا توجد مقتطفات مطابقة)"}\n</site_content>\n\nسؤال القائد:\n${last.content}`;
