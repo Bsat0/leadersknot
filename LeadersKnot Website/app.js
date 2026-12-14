@@ -277,6 +277,7 @@
     { id: "games", icon: "dice", c: "#7c5cff", en: "Games", ar: "الألعاب", sub: "ألعاب الموقع مع تغييرات، والكتاب الكبير للألعاب بجزأيه", keys: ["gamesv1", "gamesv2"], site: [["#games", "dice", "#7c5cff", "ألعاب الموقع", "Games with twists", () => `${arNum(GAMES.length)} لعبة في ${arNum(CATS.length)} فئات، لكل منها تغيير يجعلها جديدة`]] },
     { id: "songs", icon: "music", c: "#da6bff", en: "Songs & yells", ar: "الأناشيد والصرخات", sub: "كتاب الصرخات كاملاً: للحلقة والمخيم والسمر", href: "#songs", count: () => SONGS.length },
     { id: "cubs", icon: "paw", c: "#c9a400", en: "Cubs activities", ar: "أنشطة الزهرات والجراميز", sub: "أنشطة لمجالات النمو الستة: الجسدي، الإبداع، الشخصية، العاطفي، الاجتماعي والروحي", keys: ["cubs-physical", "cubs-creativity", "cubs-character", "cubs-affective", "cubs-social", "cubs-spiritual"] },
+    { id: "toolkit", icon: "tool", c: "#f28c38", en: "Leader's toolkit", ar: "عدّة القائد", sub: "أدلة قصيرة وعملية لإدارة الاجتماعات وقيادة الطلائع", href: "#toolkit", count: () => TOOLS.length },
     { id: "pioneering", icon: "knot", c: "#c28a00", en: "Pioneering projects", ar: "مشاريع الريادة", sub: "مشاريع الحبال والعُقد والأخشاب للمخيم", href: "#resource/pioneering", count: () => resCount(["pioneering"]) },
   ];
   const catCount = (c) => (c.count ? c.count() : resCount(c.keys || []) + (c.site ? GAMES.length : 0));
@@ -589,7 +590,7 @@
   }
 
   // ---------- toolkit ----------
-  const toolkit = () => pageHead({ eyebrow: "للقادة", title: "عدّة القائد", text: "أدلة قصيرة وعملية لإدارة الاجتماعات وقيادة الطلائع والحفاظ على سلامة الجميع والاهتمام بنفسك.", icon: "tool", accent: "#f28c38", rtl: true }) +
+  const toolkit = () => pageHead({ eyebrow: "للقادة", title: "عدّة القائد", crumb: ["#resources", "الموارد"], text: "أدلة قصيرة وعملية لإدارة الاجتماعات وقيادة الطلائع والحفاظ على سلامة الجميع والاهتمام بنفسك.", icon: "tool", accent: "#f28c38", rtl: true }) +
     `<section class="section" dir="rtl" lang="ar"><div class="wrap"><div class="grid">${TOOLS.map((t) => toolCard(t).replace('class="card', 'class="rv card')).join("")}</div></div></section>`;
   function toolDetail(id) {
     const t = TOOLS.find((x) => x.id === id); if (!t) return notFound();
@@ -740,180 +741,338 @@
   }
 
   // ---------- saved & search ----------
-  // ---------- My team: the leader's private member tracker (stored only in this browser) ----------
-  const TEAM_KEY = "lk-team-v1";
+  // ---------- My team: each leader's account, members, attendance and dashboard (stored in the site's database, see api/account.js) ----------
+  const LOCAL_TEAM_KEY = "lk-team-v1"; // where the first, device-only version saved members
   const TEAM_UNITS = AGES.filter((a) => a.id !== "leaders");
-  let team = (() => { try { const t = JSON.parse(localStorage.getItem(TEAM_KEY)); if (t && Array.isArray(t.members)) return Object.assign({ meetings: [] }, t); } catch (e) {} return { members: [], meetings: [] }; })();
-  const saveTeam = () => { try { localStorage.setItem(TEAM_KEY, JSON.stringify(team)); } catch (e) { alert("Couldn't save on this device: storage is full or blocked."); } };
-  let teamTab = "dashboard", teamEdit = null, teamQ = "", teamUnit = "", attDate = "";
+  let account; // undefined = not checked yet, null = signed out, object = signed-in leader
+  let acctError = "", team = { members: [], meetings: [] }, teamLoaded = false;
+  let teamTab = "dashboard", teamEdit = null, teamQ = "", teamUnit = "", attDate = "", authMode = "login", teamSort = ["name", 1], teamBusy = false;
+  const api = async (action, method, data) => {
+    const r = await fetch("/api/account?action=" + action, { method: method || "GET", credentials: "same-origin", headers: data ? { "Content-Type": "application/json" } : {}, body: data ? JSON.stringify(data) : undefined });
+    let j = {}; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) { const err = new Error(j.message || j.error || "تعذّر الاتصال بالخادم. تحقق من الإنترنت."); err.code = j.error; err.status = r.status; throw err; }
+    return j;
+  };
+  const localTeam = () => { try { const t = JSON.parse(localStorage.getItem(LOCAL_TEAM_KEY)); return t && Array.isArray(t.members) && t.members.length ? t : null; } catch (e) { return null; } };
+  async function loadAccount() {
+    try { account = (await api("me")).leader; acctError = ""; }
+    catch (e) { account = null; acctError = e.code === "no_database" ? "setup" : e.message; }
+    if (account) await loadTeam();
+    teamRedraw();
+  }
+  async function loadTeam() {
+    try { const t = await api("team"); team = { members: t.members || [], meetings: t.meetings || [] }; teamLoaded = true; }
+    catch (e) { if (e.status === 401) account = null; else toast(e.message, "x"); }
+  }
+  // Every change goes to the server; on failure the team is reloaded so the screen matches what's saved.
+  async function sync(fn, okMsg) {
+    teamBusy = true;
+    try { await fn(); if (okMsg) toast(okMsg); }
+    catch (e) { if (e.status === 401) { account = null; toast("تم تسجيل خروجك. ادخل من جديد.", "x"); } else { toast(e.message, "x"); await loadTeam(); } }
+    teamBusy = false; teamRedraw();
+  }
+
   const todayISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
   const ageOf = (dob) => { if (!dob) return null; const b = new Date(dob), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--; return a >= 0 && a < 120 ? a : null; };
   const levelsFor = (unit) => { const p = unit ? unitPath(unit) : null; return p ? p.steps.map((s) => s[0]) : []; };
   const unitOf = (id) => AGE[id];
-  const fmtDate = (iso) => iso ? new Date(iso + "T12:00:00").toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "";
+  const fmtDate = (iso, short) => iso ? new Date(iso + "T12:00:00").toLocaleDateString("ar-LB-u-nu-latn", short ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" }) : "";
   const daysToBirthday = (dob) => { if (!dob) return null; const n = new Date(); n.setHours(0, 0, 0, 0); const b = new Date(dob + "T00:00:00"); let next = new Date(n.getFullYear(), b.getMonth(), b.getDate()); if (next < n) next = new Date(n.getFullYear() + 1, b.getMonth(), b.getDate()); return Math.round((next - n) / 864e5); };
   const activeMembers = () => team.members.filter((m) => m.active !== false);
   const meetingsSorted = () => team.meetings.slice().sort((a, b) => (a.date < b.date ? 1 : -1));
-  function attOf(m) {
-    const ms = team.meetings.filter((x) => !m.joined || x.date >= m.joined);
-    if (!ms.length) return null;
-    return Math.round(ms.filter((x) => x.present.includes(m.id)).length / ms.length * 100);
-  }
-  const missedRecent = (m, n) => { const ms = meetingsSorted().filter((x) => !m.joined || x.date >= m.joined).slice(0, n); return ms.length === n && ms.every((x) => !x.present.includes(m.id)); };
-  const tbar = (label, n, max, c) => `<div class="tm-bar"><span>${label}</span><i><b style="width:${max ? Math.max(4, n / max * 100) : 0}%;background:${c || "var(--pine-3)"}"></b></i><em>${n}</em></div>`;
+  const eligible = (m, x) => !m.joined || x.date >= m.joined;
+  function attOf(m) { const ms = team.meetings.filter((x) => eligible(m, x)); return ms.length ? Math.round(ms.filter((x) => x.present.includes(m.id)).length / ms.length * 100) : null; }
+  const missedRecent = (m, n) => { const ms = meetingsSorted().filter((x) => eligible(m, x)).slice(0, n); return ms.length === n && ms.every((x) => !x.present.includes(m.id)); };
+  const tbar = (label, n, max, c) => `<div class="tm-bar"><span title="${label}">${label}</span><i><b style="width:${max ? Math.max(4, n / max * 100) : 0}%;background:${c || "var(--pine-3)"}"></b></i><em>${n}</em></div>`;
   const pct = (v) => (v == null ? "–" : v + "%");
+  const DEFAULT_PATROLS = ["الأسد", "النمر", "الفهد", "الذئب"];
+  const patrolsOf = () => (account && Array.isArray(account.patrols) ? account.patrols : DEFAULT_PATROLS);
+  const PATROL_COLORS = ["#e47534", "#c28a00", "#26a44f", "#3b4a8f", "#e5484d", "#0e9aa7", "#7c5cff", "#da6bff"];
+  const newId = () => "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 
+  // ----- sign up / log in -----
+  function authScreen() {
+    if (acctError === "setup") return `<div class="tm-auth panel"><h2>${ic("shield")}يجري تجهيز الحسابات</h2><p class="muted">قاعدة بيانات القادة غير متصلة بعد. عُد قريباً.</p></div>`;
+    const su = authMode === "signup";
+    return `<div class="tm-auth-wrap">
+      <div class="tm-auth-side"><span class="eyebrow">${ic("team")}لقادة فوج صيدا الأول</span><h2>فريقك في جيبك.</h2>
+        <ul class="tm-perks"><li>${ic("users")}<span><b>ملف لكل كشاف</b>تاريخ الميلاد، المرحلة، الطليعة، هاتف الأهل، الأوسمة والملاحظات الصحية.</span></li>
+        <li>${ic("check")}<span><b>الحضور بثوانٍ</b>علّم من حضر، واعرف من يتغيّب.</span></li>
+        <li>${ic("target")}<span><b>لوحة متابعة لوحدتك</b>المراحل، الطلائع، أعياد الميلاد ونسب الحضور.</span></li>
+        <li>${ic("shield")}<span><b>خاص بحسابك</b>لا يرى القادة الآخرون أفرادك. ادخل من أي هاتف أو كمبيوتر.</span></li></ul></div>
+      <form class="tm-auth panel" id="tm-auth" novalidate>
+        <div class="seg tm-auth-tabs"><button type="button" data-auth="login" aria-pressed="${!su}">تسجيل الدخول</button><button type="button" data-auth="signup" aria-pressed="${su}">إنشاء حساب</button></div>
+        ${su ? `<label class="field"><span>اسمك</span><input id="au-name" autocomplete="name" required dir="auto"></label>
+        <label class="field"><span>وحدتك</span><select id="au-unit"><option value="">اختر…</option>${AGES.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select></label>` : ""}
+        <label class="field"><span>البريد الإلكتروني</span><input id="au-email" type="email" autocomplete="email" required dir="ltr"></label>
+        <label class="field"><span>كلمة المرور${su ? " (٨ أحرف على الأقل)" : ""}</span><input id="au-pw" type="password" autocomplete="${su ? "new-password" : "current-password"}" required minlength="${su ? 8 : 1}" dir="ltr"></label>
+        <p class="tm-auth-err" id="au-err" role="alert" ${acctError && acctError !== "setup" ? "" : "hidden"}>${esc(acctError && acctError !== "setup" ? acctError : "")}</p>
+        <button class="btn" type="submit" style="width:100%">${su ? ic("plus") + "أنشئ حسابي" : ic("arrow") + "دخول"}</button>
+        <p class="muted tm-auth-note">${su ? "تُحفظ كلمة المرور مشفّرة، فلا يستطيع أحد قراءتها، ولا حتى مدير الموقع." : "نسيت كلمة المرور؟ اطلب من مدير الموقع مساعدتك في إعادة تعيينها."}</p>
+      </form></div>`;
+  }
+
+  // ----- dashboard -----
+  function chartAttendance() {
+    const ms = meetingsSorted().slice(0, 10).reverse();
+    if (!ms.length) return `<p class="muted">سجّل الحضور في اجتماعاتك لترى المنحنى هنا.</p>`;
+    const act = activeMembers();
+    return `<div class="tm-cols">${ms.map((x) => { const tot = act.filter((m) => eligible(m, x)).length || 1, n = x.present.filter((id) => act.some((m) => m.id === id)).length, p = Math.round(n / tot * 100);
+      return `<button class="tm-col" data-att-date="${x.date}" title="${fmtDate(x.date)}: ${n} من ${tot}"><em>${p}%</em><i><b style="height:${Math.max(3, p)}%"></b></i><small>${fmtDate(x.date, true)}</small></button>`; }).join("")}</div>`;
+  }
+  function chartAges(ms) {
+    const ages = ms.map((m) => ageOf(m.dob)).filter((a) => a != null);
+    if (!ages.length) return `<p class="muted">أضف تواريخ الميلاد لترى الأعمار.</p>`;
+    const min = Math.min(...ages), max = Math.max(...ages), counts = {}; ages.forEach((a) => { counts[a] = (counts[a] || 0) + 1; });
+    const top = Math.max(...Object.values(counts));
+    return `<div class="tm-cols ages">${Array.from({ length: max - min + 1 }, (_, i) => min + i).map((a) => `<div class="tm-col"><em>${counts[a] || ""}</em><i><b style="height:${(counts[a] || 0) / top * 100}%"></b></i><small>${a}</small></div>`).join("")}</div>`;
+  }
   function teamDashboard() {
     const ms = activeMembers();
-    if (!ms.length) return `<div class="empty-state">${ic("users")}<p>No members yet. Add your first scout to start tracking your team.</p><button class="btn" data-team="add">${ic("plus")}Add a member</button></div>`;
+    if (!ms.length) return `${importBanner()}<div class="empty-state">${ic("users")}<p>لا أفراد بعد. أضف أول كشاف لتبدأ متابعة فريقك.</p><button class="btn" data-team="add">${ic("plus")}إضافة فرد</button></div>`;
     const ages = ms.map((m) => ageOf(m.dob)).filter((a) => a != null);
     const recent = meetingsSorted().slice(0, 8);
-    const rate = recent.length ? Math.round(recent.reduce((a, x) => a + x.present.filter((id) => ms.some((m) => m.id === id)).length, 0) / recent.reduce((a, x) => a + ms.filter((m) => !m.joined || x.date >= m.joined).length, 0) * 100) : null;
+    const slots = recent.reduce((a, x) => a + ms.filter((m) => eligible(m, x)).length, 0);
+    const rate = slots ? Math.round(recent.reduce((a, x) => a + x.present.filter((id) => ms.some((m) => m.id === id)).length, 0) / slots * 100) : null;
     const bdays = ms.map((m) => [m, daysToBirthday(m.dob)]).filter(([, d]) => d != null && d <= 30).sort((a, b) => a[1] - b[1]);
     const byUnit = TEAM_UNITS.map((u) => [u, ms.filter((m) => m.unit === u.id).length]).filter(([, n]) => n);
-    const lvl = {}; ms.forEach((m) => { const k = m.level ? `${unitOf(m.unit) ? unitOf(m.unit).name + " · " : ""}${m.level}` : "No level set"; lvl[k] = (lvl[k] || 0) + 1; });
-    const pat = {}; ms.forEach((m) => { const k = m.patrol || "No patrol"; pat[k] = (pat[k] || 0) + 1; });
+    const lvl = {}; ms.forEach((m) => { const k = m.level ? (byUnit.length > 1 && unitOf(m.unit) ? unitOf(m.unit).name + " · " : "") + m.level : "بلا مرحلة"; lvl[k] = (lvl[k] || 0) + 1; });
+    const pat = {}; ms.forEach((m) => { const k = m.patrol || "بلا طليعة"; pat[k] = (pat[k] || 0) + 1; });
     const maxOf = (o) => Math.max(1, ...Object.values(o));
     const watch = ms.filter((m) => missedRecent(m, 3));
     const missing = ms.filter((m) => !m.dob || !m.phone || !m.level);
-    const lastM = recent[0];
-    return `<div class="tm-stats">
-        <div class="tm-stat"><span>${ic("users")}</span><b>${ms.length}</b><small>Active members</small></div>
-        <div class="tm-stat"><span>${ic("calendar")}</span><b>${ages.length ? (ages.reduce((a, b) => a + b, 0) / ages.length).toFixed(1) : "–"}</b><small>Average age</small></div>
-        <div class="tm-stat"><span>${ic("check")}</span><b>${pct(rate)}</b><small>Attendance, last ${recent.length || 0} meetings</small></div>
-        <div class="tm-stat"><span>${ic("star")}</span><b>${bdays.length}</b><small>Birthdays in the next 30 days</small></div>
+    const health = ms.filter((m) => m.health);
+    return `${importBanner()}<div class="tm-stats">
+        <div class="tm-stat"><span>${ic("users")}</span><b>${ms.length}</b><small>الأفراد الناشطون</small></div>
+        <div class="tm-stat"><span>${ic("calendar")}</span><b>${ages.length ? (ages.reduce((a, b) => a + b, 0) / ages.length).toFixed(1) : "–"}</b><small>متوسط العمر</small></div>
+        <div class="tm-stat"><span>${ic("check")}</span><b>${pct(rate)}</b><small>الحضور في آخر ${recent.length} اجتماعات</small></div>
+        <div class="tm-stat"><span>${ic("star")}</span><b>${bdays.length}</b><small>أعياد ميلاد خلال ٣٠ يوماً</small></div>
       </div>
       <div class="tm-grid">
-        <div class="panel"><h3>By unit</h3>${byUnit.map(([u, n]) => tbar(esc(u.name), n, ms.length, u.color)).join("") || "<p class='muted'>–</p>"}</div>
-        <div class="panel"><h3>By level</h3>${Object.entries(lvl).sort((a, b) => b[1] - a[1]).map(([k, n]) => tbar(esc(k), n, maxOf(lvl))).join("")}</div>
-        <div class="panel"><h3>By patrol</h3>${Object.entries(pat).sort((a, b) => b[1] - a[1]).map(([k, n]) => tbar(esc(k), n, maxOf(pat), "var(--ember)")).join("")}</div>
-        <div class="panel"><h3>Upcoming birthdays</h3>${bdays.length ? `<ul class="tm-list">${bdays.map(([m, d]) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span>${d === 0 ? "🎉 Today" : d === 1 ? "Tomorrow" : "in " + d + " days"} · turns ${(ageOf(m.dob) || 0) + 1}</span></li>`).join("")}</ul>` : "<p class='muted'>None in the next 30 days.</p>"}</div>
-        <div class="panel"><h3>Needs attention</h3>${watch.length ? `<p class="muted">Missed the last 3 meetings:</p><ul class="tm-list">${watch.map((m) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span>${m.phone ? esc(m.phone) : "no phone saved"}</span></li>`).join("")}</ul>` : `<p class="muted">${recent.length >= 3 ? "Everyone came to at least one of the last 3 meetings." : "Take attendance for 3 meetings to see who is missing out."}</p>`}
-          ${missing.length ? `<p class="muted" style="margin-top:.8rem">Missing info (birth date, level or phone):</p><ul class="tm-list">${missing.slice(0, 8).map((m) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span>${[!m.dob && "birth date", !m.level && "level", !m.phone && "phone"].filter(Boolean).join(", ")}</span></li>`).join("")}</ul>` : ""}</div>
-        <div class="panel"><h3>Last meeting</h3>${lastM ? `<p><b>${fmtDate(lastM.date)}</b>: ${lastM.present.length} present out of ${ms.filter((m) => !m.joined || lastM.date >= m.joined).length}.</p>` : "<p class='muted'>No attendance taken yet.</p>"}<button class="btn sm" data-team-tab="attendance">${ic("check")}Take attendance</button></div>
+        <div class="panel span2"><div class="tm-ph"><h3>منحنى الحضور</h3><button class="btn sm ghost" data-team-tab="attendance">${ic("check")}تسجيل الحضور</button></div>${chartAttendance()}</div>
+        <div class="panel"><h3>الأعمار</h3>${chartAges(ms)}</div>
+        <div class="panel"><h3>حسب المرحلة</h3>${Object.entries(lvl).sort((a, b) => b[1] - a[1]).map(([k, n]) => tbar(esc(k), n, maxOf(lvl))).join("")}</div>
+        <div class="panel"><h3>حسب الطليعة</h3>${Object.entries(pat).sort((a, b) => b[1] - a[1]).map(([k, n]) => tbar(esc(k), n, maxOf(pat), "var(--ember)")).join("")}</div>
+        <div class="panel"><h3>${byUnit.length > 1 ? "حسب الوحدة" : "أعياد الميلاد القادمة"}</h3>${byUnit.length > 1 ? byUnit.map(([u, n]) => tbar(esc(u.name), n, ms.length, u.color)).join("") : bdayList(bdays)}</div>
+        ${byUnit.length > 1 ? `<div class="panel"><h3>أعياد الميلاد القادمة</h3>${bdayList(bdays)}</div>` : ""}
+        <div class="panel"><h3>بحاجة لمتابعة</h3>${watch.length ? `<p class="muted">غاب عن آخر ٣ اجتماعات:</p><ul class="tm-list">${watch.map((m) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span dir="ltr">${m.phone ? esc(m.phone) : "لا رقم محفوظ"}</span></li>`).join("")}</ul>` : `<p class="muted">${recent.length >= 3 ? "الجميع حضر اجتماعاً واحداً على الأقل من آخر ٣ اجتماعات." : "بعد تسجيل حضور ٣ اجتماعات، يظهر هنا من يتكرر غيابه."}</p>`}
+          ${missing.length ? `<p class="muted" style="margin-top:.8rem">معلومات ناقصة:</p><ul class="tm-list">${missing.slice(0, 6).map((m) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span>${[!m.dob && "تاريخ الميلاد", !m.level && "المرحلة", !m.phone && "الهاتف"].filter(Boolean).join("، ")}</span></li>`).join("")}</ul>` : ""}</div>
+        <div class="panel"><h3>ملاحظات صحية</h3>${health.length ? `<ul class="tm-list">${health.map((m) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span dir="auto">${esc(m.health)}</span></li>`).join("")}</ul>` : `<p class="muted">لا حساسية أو أدوية مسجّلة.</p>`}</div>
       </div>`;
   }
+  const bdayList = (bdays) => bdays.length ? `<ul class="tm-list">${bdays.map(([m, d]) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span>${d === 0 ? "🎉 اليوم" : d === 1 ? "غداً" : "بعد " + d + " يوماً"} · يتمّ ${(ageOf(m.dob) || 0) + 1}</span></li>`).join("")}</ul>` : "<p class='muted'>لا شيء خلال ٣٠ يوماً.</p>";
+  function importBanner() {
+    const lt = localTeam(); if (!lt) return "";
+    return `<div class="callout tm-import">${ic("up")}<div><b>${lt.members.length} أفراد محفوظون على هذا الجهاز</b> من قبل إنشاء الحسابات. أضفهم إلى حسابك لتراهم من أي جهاز.</div><button class="btn sm" data-team="import-local">أضفهم إلى حسابي</button><button class="btn sm ghost" data-team="dismiss-local">ليس الآن</button></div>`;
+  }
+
+  // ----- members -----
   function memberForm(m) {
-    m = m || { unit: "scouts", active: true };
+    m = m || { unit: (account && TEAM_UNITS.some((u) => u.id === account.unit) && account.unit) || "scouts", active: true };
     const lv = levelsFor(m.unit);
-    const f = (id, label, input, wide) => `<label class="field${wide ? " wide" : ""}"><span>${label}</span>${input}</label>`;
-    const txt = (id, v, ph, type) => `<input id="tm-${id}" type="${type || "text"}" value="${esc(v || "")}" ${ph ? `placeholder="${esc(ph)}"` : ""} dir="auto">`;
+    const f = (label, input, wide) => `<label class="field${wide ? " wide" : ""}"><span>${label}</span>${input}</label>`;
+    const txt = (id, v, ph, type, dir) => `<input id="tm-${id}" type="${type || "text"}" value="${esc(v || "")}" ${ph ? `placeholder="${esc(ph)}"` : ""} dir="${dir || "auto"}">`;
     return `<form class="panel tm-form" id="tm-form" data-id="${m.id || ""}">
-      <h3>${m.id ? "Edit member" : "Add a member"}</h3>
+      <h3>${m.id ? "تعديل الفرد" : "إضافة فرد"}</h3>
       <div class="tm-fields">
-        ${f("name", "Full name *", `<input id="tm-name" required value="${esc(m.name || "")}" dir="auto" placeholder="e.g. أحمد خالد">`)}
-        ${f("dob", "Date of birth", txt("dob", m.dob, "", "date"))}
-        ${f("unit", "Unit", `<select id="tm-unit">${TEAM_UNITS.map((u) => `<option value="${u.id}"${u.id === m.unit ? " selected" : ""}>${esc(u.name)}</option>`).join("")}</select>`)}
-        ${f("level", "Scout level / stage", `<select id="tm-level"><option value="">Not set</option>${lv.map((l) => `<option${l === m.level ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`)}
-        ${f("patrol", "Patrol / six", txt("patrol", m.patrol, "e.g. طليعة النسور"))}
-        ${f("joined", "Joined on", txt("joined", m.joined, "", "date"))}
-        ${f("parent", "Parent / guardian", txt("parent", m.parent))}
-        ${f("phone", "Phone", txt("phone", m.phone, "+961 …", "tel"))}
-        ${f("badges", "Badges earned", txt("badges", m.badges, "Comma separated"), true)}
-        ${f("health", "Health notes (allergies, medication)", txt("health", m.health), true)}
-        ${f("notes", "Notes", `<textarea id="tm-notes" rows="2" dir="auto">${esc(m.notes || "")}</textarea>`, true)}
-        <label class="tm-check"><input type="checkbox" id="tm-active"${m.active !== false ? " checked" : ""}> Active member</label>
+        ${f("الاسم الكامل *", `<input id="tm-name" required maxlength="120" value="${esc(m.name || "")}" dir="auto" placeholder="مثلاً: أحمد خالد">`)}
+        ${f("تاريخ الميلاد", txt("dob", m.dob, "", "date"))}
+        ${f("الوحدة", `<select id="tm-unit">${TEAM_UNITS.map((u) => `<option value="${u.id}"${u.id === m.unit ? " selected" : ""}>${esc(u.name)}</option>`).join("")}</select>`)}
+        ${f("المرحلة الكشفية", `<select id="tm-level"><option value="">غير محدد</option>${lv.map((l) => `<option${l === m.level ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`)}
+        ${f("الطليعة", `<select id="tm-patrol"><option value="">بلا طليعة</option>${patrolsOf().concat(m.patrol && !patrolsOf().includes(m.patrol) ? [m.patrol] : []).map((p) => `<option${p === m.patrol ? " selected" : ""}>${esc(p)}</option>`).join("")}</select>`)}
+        ${f("تاريخ الانتساب", txt("joined", m.joined, "", "date"))}
+        ${f("وليّ الأمر", txt("parent", m.parent))}
+        ${f("الهاتف", txt("phone", m.phone, "+961 …", "tel", "ltr"))}
+        ${f("الأوسمة المكتسبة", txt("badges", m.badges, "افصل بينها بفاصلة"), true)}
+        ${f("ملاحظات صحية (حساسية، أدوية)", txt("health", m.health), true)}
+        ${f("ملاحظات", `<textarea id="tm-notes" rows="2" dir="auto">${esc(m.notes || "")}</textarea>`, true)}
+        <label class="tm-check"><input type="checkbox" id="tm-active"${m.active !== false ? " checked" : ""}> فرد ناشط</label>
       </div>
-      <div class="actions"><button class="btn" type="submit">${ic("check")}${m.id ? "Save changes" : "Add member"}</button><button class="btn ghost" type="button" data-team="cancel">Cancel</button>${m.id ? `<button class="btn ghost tm-del" type="button" data-team-del="${m.id}">${ic("x")}Delete</button>` : ""}</div>
+      ${m.id ? memberStats(m) : ""}
+      <div class="actions"><button class="btn" type="submit">${ic("check")}${m.id ? "حفظ التعديلات" : "إضافة فرد"}</button><button class="btn ghost" type="button" data-team="cancel">إلغاء</button>${m.id ? `<button class="btn ghost tm-del" type="button" data-team-del="${m.id}">${ic("x")}حذف</button>` : ""}</div>
     </form>`;
   }
-  function memberCard(m) {
-    const u = unitOf(m.unit), a = ageOf(m.dob), at = attOf(m);
-    return `<button class="tm-card${m.active === false ? " off" : ""}" data-team-open="${m.id}" style="--c:${u ? u.color : "var(--pine)"}">
-      <span class="tm-av">${esc((m.name || "?").trim().charAt(0))}</span>
-      <span class="tm-main"><b dir="auto">${esc(m.name)}</b><small>${[u && u.name, m.level, m.patrol].filter(Boolean).map(esc).join(" · ") || "No unit details"}</small></span>
-      <span class="tm-num"><b>${a != null ? a : "–"}</b><small>age</small></span>
-      <span class="tm-num"><b>${pct(at)}</b><small>attend.</small></span>
-    </button>`;
+  function memberStats(m) {
+    const ms = meetingsSorted().filter((x) => eligible(m, x)).slice(0, 12).reverse();
+    if (!ms.length) return "";
+    return `<div class="tm-mstats"><b>الحضور: ${pct(attOf(m))}</b><span class="tm-dots">${ms.map((x) => `<i class="${x.present.includes(m.id) ? "in" : ""}" title="${fmtDate(x.date)}"></i>`).join("")}</span><small class="muted">آخر ${ms.length} اجتماعات</small></div>`;
   }
+  const SORTS = { name: (m) => String(m.name || "").toLowerCase(), age: (m) => ageOf(m.dob) ?? -1, unit: (m) => (unitOf(m.unit) || {}).name || "", level: (m) => m.level || "", patrol: (m) => m.patrol || "", att: (m) => attOf(m) ?? -1 };
   function teamMembers() {
-    const q = teamQ.trim().toLowerCase();
-    const list = team.members.filter((m) => (!teamUnit || m.unit === teamUnit) && (!q || [m.name, m.patrol, m.level, m.parent, m.badges].join(" ").toLowerCase().includes(q)))
-      .sort((a, b) => (a.active === false) - (b.active === false) || String(a.name).localeCompare(String(b.name)));
+    const q = teamQ.trim().toLowerCase(), [sk, sd] = teamSort;
+    const list = team.members.filter((m) => (!teamUnit || m.unit === teamUnit) && (!q || [m.name, m.patrol, m.level, m.parent, m.badges, m.phone].join(" ").toLowerCase().includes(q)))
+      .sort((a, b) => (a.active === false) - (b.active === false) || (SORTS[sk](a) > SORTS[sk](b) ? sd : SORTS[sk](a) < SORTS[sk](b) ? -sd : 0));
+    const th = (k, t) => `<th><button data-sort="${k}" aria-sort="${sk === k ? (sd > 0 ? "ascending" : "descending") : "none"}">${t}${sk === k ? (sd > 0 ? " ▲" : " ▼") : ""}</button></th>`;
     return `${teamEdit !== null ? memberForm(team.members.find((m) => m.id === teamEdit)) : ""}
-      <div class="filters"><input id="tm-q" class="grow" type="search" placeholder="Search by name, patrol, level, badge…" value="${esc(teamQ)}" aria-label="Search members">
-        <select id="tm-unit-f" aria-label="Unit"><option value="">All units</option>${TEAM_UNITS.map((u) => `<option value="${u.id}"${u.id === teamUnit ? " selected" : ""}>${esc(u.name)}</option>`).join("")}</select>
-        <button class="btn sm" data-team="add">${ic("plus")}Add member</button><span class="result-count">${list.length} of ${team.members.length}</span></div>
-      ${list.length ? `<div class="tm-cards">${list.map(memberCard).join("")}</div>` : `<div class="empty-state">${ic("users")}<p>${team.members.length ? "No member matches." : "No members yet."}</p></div>`}`;
+      <div class="filters"><input id="tm-q" class="grow" type="search" placeholder="ابحث بالاسم، الطليعة، المرحلة، الوسام، الهاتف…" value="${esc(teamQ)}" aria-label="Search members">
+        <select id="tm-unit-f" aria-label="Unit"><option value="">كل الوحدات</option>${TEAM_UNITS.map((u) => `<option value="${u.id}"${u.id === teamUnit ? " selected" : ""}>${esc(u.name)}</option>`).join("")}</select>
+        <button class="btn sm" data-team="add">${ic("plus")}إضافة فرد</button><span class="result-count">${list.length} من ${team.members.length}</span></div>
+      ${list.length ? `<div class="tm-table"><table><thead><tr>${th("name", "الاسم")}${th("age", "العمر")}${th("unit", "الوحدة")}${th("level", "المرحلة")}${th("patrol", "الطليعة")}${th("att", "الحضور")}<th>الهاتف</th></tr></thead><tbody>
+        ${list.map((m) => { const u = unitOf(m.unit), a = ageOf(m.dob), at = attOf(m); return `<tr data-team-open="${m.id}" class="${m.active === false ? "off" : ""}" style="--c:${u ? u.color : "var(--pine)"}" tabindex="0">
+          <td><span class="tm-av">${esc((m.name || "?").trim().charAt(0))}</span><b dir="auto">${esc(m.name)}</b>${m.active === false ? ` <span class="tag gray">غير ناشط</span>` : ""}${m.health ? ` <span class="tm-flag" title="${esc(m.health)}">${ic("heart")}</span>` : ""}</td>
+          <td>${a != null ? a : "–"}</td><td>${u ? esc(u.name) : "–"}</td><td dir="auto">${esc(m.level || "–")}</td><td dir="auto">${esc(m.patrol || "–")}</td>
+          <td>${at == null ? "–" : `<span class="tm-pct"><i style="width:${at}%"></i></span>${at}%`}</td><td dir="ltr">${m.phone ? `<a href="tel:${esc(m.phone.replace(/[^\d+]/g, ""))}" data-stop>${esc(m.phone)}</a>` : "–"}</td></tr>`; }).join("")}
+      </tbody></table></div>` : `<div class="empty-state">${ic("users")}<p>${team.members.length ? "لا نتائج." : "لا أفراد بعد."}</p></div>`}`;
   }
+
+  // ----- patrols -----
+  function teamPatrols() {
+    const ms = activeMembers(), names = patrolsOf();
+    const groups = names.map((p, i) => [p, ms.filter((m) => m.patrol === p), PATROL_COLORS[i % PATROL_COLORS.length]]);
+    const other = [...new Set(ms.map((m) => m.patrol).filter((p) => p && !names.includes(p)))];
+    other.forEach((p) => groups.push([p, ms.filter((m) => m.patrol === p), "#69756f"]));
+    const none = ms.filter((m) => !m.patrol);
+    if (none.length) groups.push(["بلا طليعة", none, "#9aa49f"]);
+    const avg = (list) => { const v = list.map(attOf).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+    return `<div class="tm-patrol-head"><p class="muted">طلائعك: ${names.map(esc).join("، ") || "لا شيء بعد"}. غيّر القائمة من <button class="tm-link" data-team-tab="account">Account</button>.</p><button class="btn sm" data-team="add">${ic("plus")}إضافة فرد</button></div>
+      <div class="tm-patrols">${groups.map(([p, list, c]) => `<div class="tm-patrol" style="--c:${c}">
+        <div class="tm-patrol-top"><span class="tm-patrol-ic">${ic("flag")}</span><div><b dir="auto">${esc(p)}</b><small>${list.length} أفراد${avg(list) != null ? " · حضور " + avg(list) + "%" : ""}</small></div></div>
+        ${list.length ? `<ul>${list.sort((a, b) => String(a.name).localeCompare(String(b.name))).map((m) => { const a = ageOf(m.dob), at = attOf(m); return `<li><button data-team-open="${m.id}"><span class="tm-av">${esc((m.name || "?").trim().charAt(0))}</span><span class="tm-pm"><b dir="auto">${esc(m.name)}</b><small dir="auto">${[a != null ? a + " سنة" : "", m.level].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</small></span>${at != null ? `<em>${at}%</em>` : ""}</button></li>`; }).join("")}</ul>` : `<p class="muted tm-empty">لا أفراد في هذه الطليعة بعد.</p>`}
+      </div>`).join("")}</div>`;
+  }
+
+  // ----- attendance -----
   function teamAttendance() {
     attDate = attDate || todayISO();
     const meet = team.meetings.find((x) => x.date === attDate);
-    const ms = activeMembers().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const ms = activeMembers().sort((a, b) => String(a.patrol || "").localeCompare(String(b.patrol || "")) || String(a.name).localeCompare(String(b.name)));
     const present = new Set(meet ? meet.present : []);
-    return `<div class="panel tm-att">
-        <div class="filters"><label class="field" style="margin:0"><span>Meeting date</span><input type="date" id="tm-date" value="${attDate}"></label>
-          <button class="btn sm ghost" data-team="all-in">${ic("check")}Everyone present</button><span class="result-count" id="tm-att-n">${present.size} / ${ms.length} present</span></div>
-        ${ms.length ? `<div class="tm-roll">${ms.map((m) => `<label class="tm-roll-i"><input type="checkbox" data-att="${m.id}"${present.has(m.id) ? " checked" : ""}><span dir="auto">${esc(m.name)}</span><small>${esc(m.patrol || (unitOf(m.unit) || {}).name || "")}</small></label>`).join("")}</div>
-          <div class="actions"><button class="btn" data-team="save-att">${ic("check")}${meet ? "Update attendance" : "Save attendance"}</button>${meet ? `<button class="btn ghost" data-team="del-att">${ic("x")}Delete this meeting</button>` : ""}</div>` : `<p class="muted">Add members first.</p>`}
+    return `<div class="tm-att-grid"><div class="panel tm-att">
+        <div class="filters"><label class="field" style="margin:0"><span>تاريخ الاجتماع</span><input type="date" id="tm-date" value="${attDate}"></label>
+          <button class="btn sm ghost" data-team="all-in">${ic("check")}الجميع حاضر</button><span class="result-count" id="tm-att-n">${present.size} / ${ms.length} حاضر</span></div>
+        ${ms.length ? `<div class="tm-roll">${ms.map((m) => `<label class="tm-roll-i"><input type="checkbox" data-att="${m.id}"${present.has(m.id) ? " checked" : ""}><span dir="auto">${esc(m.name)}</span><small dir="auto">${esc(m.patrol || (unitOf(m.unit) || {}).name || "")}</small></label>`).join("")}</div>
+          <div class="actions"><button class="btn" data-team="save-att">${ic("check")}${meet ? "تحديث الحضور" : "حفظ الحضور"}</button>${meet ? `<button class="btn ghost" data-team="del-att">${ic("x")}حذف هذا الاجتماع</button>` : ""}</div>` : `<p class="muted">أضف أفراداً أولاً.</p>`}
       </div>
-      <div class="panel"><h3>Meeting history</h3>${team.meetings.length ? `<ul class="tm-list">${meetingsSorted().map((x) => `<li><button data-att-date="${x.date}">${fmtDate(x.date)}</button><span>${x.present.length} present</span></li>`).join("")}</ul>` : "<p class='muted'>No meetings saved yet.</p>"}</div>`;
+      <div class="panel"><h3>سجل الاجتماعات</h3>${team.meetings.length ? `<ul class="tm-list">${meetingsSorted().map((x) => `<li><button data-att-date="${x.date}">${fmtDate(x.date)}</button><span>${x.present.length} حاضر</span></li>`).join("")}</ul>` : "<p class='muted'>لا اجتماعات محفوظة بعد.</p>"}</div></div>`;
   }
+
+  // ----- account settings -----
+  function teamAccount() {
+    return `<div class="tm-grid">
+      <form class="panel" id="tm-profile"><h3>ملفك</h3>
+        <label class="field"><span>الاسم</span><input id="pf-name" value="${esc(account.name)}" dir="auto" required></label>
+        <label class="field"><span>الوحدة</span><select id="pf-unit"><option value="">–</option>${AGES.map((a) => `<option value="${a.id}"${a.id === account.unit ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></label>
+        <label class="field"><span>طلائعك (واحدة في كل سطر)</span><textarea id="pf-patrols" rows="5" dir="auto">${esc(patrolsOf().join("\n"))}</textarea></label>
+        <label class="field"><span>البريد الإلكتروني</span><input value="${esc(account.email)}" disabled dir="ltr"></label>
+        <button class="btn" type="submit">${ic("check")}حفظ الملف</button></form>
+      <form class="panel" id="tm-pass"><h3>تغيير كلمة المرور</h3>
+        <label class="field"><span>كلمة المرور الحالية</span><input id="pw-cur" type="password" autocomplete="current-password" required dir="ltr"></label>
+        <label class="field"><span>كلمة المرور الجديدة (٨ أحرف على الأقل)</span><input id="pw-new" type="password" autocomplete="new-password" minlength="8" required dir="ltr"></label>
+        <button class="btn" type="submit">${ic("shield")}تغيير كلمة المرور</button><p class="muted" style="font-size:.85rem">سيتم تسجيل خروجك من أجهزتك الأخرى.</p></form>
+      <div class="panel"><h3>بياناتك</h3><p class="muted">نزّل نسخة من فريقك، أو استرجعه من ملف احتياطي.</p>
+        <div class="actions" style="flex-direction:column;align-items:stretch"><button class="btn ghost" data-team="export">${ic("bookmark")}نسخة احتياطية (ملف)</button><label class="btn ghost">${ic("up")}استرجاع من نسخة احتياطية<input type="file" id="tm-import" accept=".json,application/json" hidden></label><button class="btn ghost" data-team="csv">${ic("print")}تصدير إلى Excel (CSV)</button></div>
+        <hr style="border:0;border-top:1px solid var(--line);margin:1.2rem 0"><button class="btn ghost tm-del" data-team="delete-account" style="margin:0">${ic("x")}حذف حسابي</button></div>
+      ${account.admin ? `<div class="panel span3" id="tm-admin"><h3>${ic("shield")}المدير: القادة على الموقع</h3><p class="muted">جارٍ التحميل…</p></div>` : ""}
+    </div>`;
+  }
+  async function drawAdmin() {
+    const box = document.getElementById("tm-admin"); if (!box) return;
+    try {
+      const { leaders } = await api("admin");
+      box.innerHTML = `<h3>${ic("shield")}المدير: القادة على الموقع (${leaders.length})</h3><p class="muted">ترى من انضم وعدد الأفراد لدى كل قائد، دون تفاصيل الأفراد.</p>
+        <div class="tm-table"><table><thead><tr><th>الاسم</th><th>البريد الإلكتروني</th><th>الوحدة</th><th>الأفراد</th><th>انضم</th><th>آخر دخول</th></tr></thead><tbody>${leaders.map((l) => `<tr><td dir="auto"><b>${esc(l.name)}</b>${l.is_admin ? ` <span class="tag gray">مدير</span>` : ""}</td><td dir="ltr">${esc(l.email)}</td><td>${esc((unitOf(l.unit) || AGE[l.unit] || {}).name || "–")}</td><td>${l.members}</td><td>${fmtDate(String(l.created_at).slice(0, 10))}</td><td>${l.last_login ? fmtDate(String(l.last_login).slice(0, 10)) : "–"}</td></tr>`).join("")}</tbody></table></div>`;
+    } catch (e) { box.innerHTML = `<h3>المدير</h3><p class="muted">${esc(e.message)}</p>`; }
+  }
+
+  // ----- page -----
   function teamBody() {
-    const tabs = [["dashboard", "chart", "Dashboard"], ["members", "users", "Members"], ["attendance", "check", "Attendance"]];
-    const body = teamTab === "members" ? teamMembers() : teamTab === "attendance" ? teamAttendance() : teamDashboard();
-    return `<div class="tm-top"><div class="seg" role="tablist">${tabs.map(([id, i, t]) => `<button data-team-tab="${id}" aria-pressed="${teamTab === id}">${ic(i === "chart" ? "target" : i)}${t}</button>`).join("")}</div>
-        <div class="tm-tools"><button class="btn sm ghost" data-team="export">${ic("bookmark")}Backup</button><label class="btn sm ghost">${ic("up")}Restore<input type="file" id="tm-import" accept=".json,application/json" hidden></label><button class="btn sm ghost" data-team="csv">${ic("print")}Excel (CSV)</button></div></div>
-      ${body}
-      <div class="callout" style="margin-top:2rem">${ic("shield")}<div><b>Private to you.</b> Your team is saved only in this browser on this device. Nothing is uploaded to the website, and other leaders who open the site can't see it. Clearing the browser's data erases it, so press <b>Backup</b> now and then, and use <b>Restore</b> to move your team to another phone or computer.</div></div>`;
+    if (account === undefined) return `<div class="empty-state">${ic("team")}<p>جارٍ التحميل…</p></div>`;
+    if (!account) return authScreen();
+    const tabs = [["dashboard", "target", "Dashboard"], ["members", "users", "Members"], ["patrols", "flag", "Patrols"], ["attendance", "check", "Attendance"], ["account", "shield", "Account"]];
+    const body = teamTab === "patrols" ? teamPatrols() : teamTab === "members" ? teamMembers() : teamTab === "attendance" ? teamAttendance() : teamTab === "account" ? teamAccount() : teamDashboard();
+    return `<div class="tm-top"><div class="tm-hello"><span class="tm-av big">${esc((account.name || "?").trim().charAt(0))}</span><div><small>أهلاً بعودتك</small><b dir="auto">${esc(account.name)}</b></div></div>
+        <div class="seg" role="tablist">${tabs.map(([id, i, t]) => `<button data-team-tab="${id}" aria-pressed="${teamTab === id}">${ic(i)}${t}</button>`).join("")}</div>
+        <button class="btn sm ghost" data-team="logout">${ic("back")}تسجيل الخروج</button></div>
+      ${body}`;
   }
   function teamPage(tab) {
-    if (["dashboard", "members", "attendance"].includes(tab)) teamTab = tab;
-    return pageHead({ eyebrow: "Only for you", title: "My team", text: "Your scouts in one place: profiles, levels, birthdays and attendance, with a dashboard to keep track of the whole team.", icon: "team", accent: "#2b6350" }) +
-      `<section class="section"><div class="wrap" id="team-root">${teamBody()}</div></section>`;
+    if (["dashboard", "members", "patrols", "attendance", "account"].includes(tab)) teamTab = tab;
+    if (account === undefined || (account && !teamLoaded)) setTimeout(loadAccount, 0);
+    else setTimeout(() => { if (teamTab === "account") drawAdmin(); }, 0);
+    return pageHead({ eyebrow: "حسابات القادة", title: "فريقي", text: "أفرادك في مكان واحد: الملفات، المراحل، أعياد الميلاد والحضور، مع لوحة متابعة لوحدتك كلها. خاص بحسابك.", icon: "team", accent: "#2b6350", rtl: true }) +
+      `<section class="section"><div class="wrap" id="team-root" dir="rtl" lang="ar">${teamBody()}</div></section>`;
   }
-  const teamRedraw = () => { const r = document.getElementById("team-root"); if (r) r.innerHTML = teamBody(); };
-  const download = (name, text, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+  const teamRedraw = () => { const r = document.getElementById("team-root"); if (!r) return; r.innerHTML = teamBody(); if (account && teamTab === "account") drawAdmin(); };
+  const download = (name, txt, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
+  const importData = (d) => sync(async () => { const r = await api("import", "POST", { members: d.members, meetings: d.meetings || [] }); await loadTeam(); toast(`أُضيف ${r.members} أفراد و${r.meetings} اجتماعات`); });
+
   document.addEventListener("click", (e) => {
     if (!document.getElementById("team-root")) return;
-    const t = e.target.closest("[data-team],[data-team-tab],[data-team-open],[data-team-del],[data-att-date]"); if (!t) return;
+    if (e.target.closest("[data-stop]")) return;
+    const s = e.target.closest("[data-sort]"); if (s) { const k = s.dataset.sort; teamSort = [k, teamSort[0] === k ? -teamSort[1] : 1]; teamRedraw(); return; }
+    const au = e.target.closest("[data-auth]"); if (au) { authMode = au.dataset.auth; acctError = ""; teamRedraw(); return; }
+    const t = e.target.closest("[data-team],[data-team-tab],[data-team-open],[data-team-del],[data-att-date]"); if (!t || teamBusy) return;
     if (t.dataset.teamTab) { teamTab = t.dataset.teamTab; teamEdit = null; history.replaceState(null, "", "#team/" + teamTab); teamRedraw(); return; }
     if (t.dataset.teamOpen) { teamTab = "members"; teamEdit = t.dataset.teamOpen; teamRedraw(); document.getElementById("tm-form").scrollIntoView({ behavior: "smooth", block: "start" }); return; }
-    if (t.dataset.attDate) { attDate = t.dataset.attDate; teamRedraw(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
-    if (t.dataset.teamDel) { const m = team.members.find((x) => x.id === t.dataset.teamDel); if (m && confirm(`Delete ${m.name}? Their profile and attendance record are removed from this device. This can't be undone (unless you restore a backup).`)) { team.members = team.members.filter((x) => x.id !== m.id); team.meetings.forEach((x) => { x.present = x.present.filter((id) => id !== m.id); }); saveTeam(); teamEdit = null; teamRedraw(); } return; }
+    if (t.dataset.attDate) { teamTab = "attendance"; attDate = t.dataset.attDate; teamRedraw(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (t.dataset.teamDel) { const m = team.members.find((x) => x.id === t.dataset.teamDel); if (m && confirm(`حذف ${m.name}؟ سيُحذف ملفه وسجل حضوره من حسابك نهائياً.`)) { team.members = team.members.filter((x) => x.id !== m.id); team.meetings.forEach((x) => { x.present = x.present.filter((id) => id !== m.id); }); teamEdit = null; sync(() => api("member", "DELETE", { id: m.id }), `حُذف ${m.name}`); } return; }
     const a = t.dataset.team;
     if (a === "add") { teamTab = "members"; teamEdit = ""; teamRedraw(); document.getElementById("tm-name").focus(); }
     else if (a === "cancel") { teamEdit = null; teamRedraw(); }
-    else if (a === "all-in") { document.querySelectorAll("[data-att]").forEach((c) => { c.checked = true; }); document.getElementById("tm-att-n").textContent = `${document.querySelectorAll("[data-att]").length} / ${document.querySelectorAll("[data-att]").length} present`; }
+    else if (a === "logout") sync(async () => { await api("logout", "POST", {}); account = null; teamLoaded = false; team = { members: [], meetings: [] }; teamTab = "dashboard"; }, "تم تسجيل الخروج");
+    else if (a === "all-in") { document.querySelectorAll("[data-att]").forEach((c) => { c.checked = true; }); const n = document.querySelectorAll("[data-att]").length; document.getElementById("tm-att-n").textContent = `${n} / ${n} حاضر`; }
     else if (a === "save-att") {
       const present = [...document.querySelectorAll("[data-att]:checked")].map((c) => c.dataset.att), d = document.getElementById("tm-date").value || todayISO();
       const ex = team.meetings.find((x) => x.date === d); if (ex) ex.present = present; else team.meetings.push({ date: d, present });
-      saveTeam(); attDate = d; teamRedraw(); toast(`Attendance saved for ${fmtDate(d)}`);
+      attDate = d; sync(() => api("meeting", "POST", { date: d, present }), `حُفظ حضور ${fmtDate(d)}`);
     }
-    else if (a === "del-att") { if (confirm(`Delete the attendance for ${fmtDate(attDate)}?`)) { team.meetings = team.meetings.filter((x) => x.date !== attDate); saveTeam(); teamRedraw(); } }
-    else if (a === "export") download(`my-team-backup-${todayISO()}.json`, JSON.stringify(Object.assign({ app: "The Leaders Knot", saved: new Date().toISOString() }, team), null, 1), "application/json");
+    else if (a === "del-att") { if (confirm(`حذف حضور ${fmtDate(attDate)}؟`)) { const d = attDate; team.meetings = team.meetings.filter((x) => x.date !== d); sync(() => api("meeting", "DELETE", { date: d }), "حُذف الاجتماع"); } }
+    else if (a === "import-local") { const lt = localTeam(); if (lt) importData(lt).then(() => { try { localStorage.setItem(LOCAL_TEAM_KEY + "-imported", localStorage.getItem(LOCAL_TEAM_KEY)); localStorage.removeItem(LOCAL_TEAM_KEY); } catch (err) {} teamRedraw(); }); }
+    else if (a === "dismiss-local") { const b = document.querySelector(".tm-import"); if (b) b.remove(); }
+    else if (a === "export") download(`my-team-backup-${todayISO()}.json`, JSON.stringify({ app: "The Leaders Knot", saved: new Date().toISOString(), members: team.members, meetings: team.meetings }, null, 1), "application/json");
     else if (a === "csv") {
-      const cols = [["name", "Name"], ["dob", "Date of birth"], ["age", "Age"], ["unit", "Unit"], ["level", "Level"], ["patrol", "Patrol"], ["joined", "Joined"], ["parent", "Parent"], ["phone", "Phone"], ["badges", "Badges"], ["health", "Health notes"], ["notes", "Notes"], ["att", "Attendance %"], ["active", "Active"]];
+      const cols = [["name", "الاسم"], ["dob", "تاريخ الميلاد"], ["age", "العمر"], ["unit", "الوحدة"], ["level", "المرحلة"], ["patrol", "الطليعة"], ["joined", "تاريخ الانتساب"], ["parent", "وليّ الأمر"], ["phone", "الهاتف"], ["badges", "الأوسمة"], ["health", "ملاحظات صحية"], ["notes", "ملاحظات"], ["att", "نسبة الحضور %"], ["active", "ناشط"]];
       const cell = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
-      const rows = team.members.map((m) => cols.map(([k]) => cell(k === "age" ? ageOf(m.dob) : k === "unit" ? (unitOf(m.unit) || {}).name : k === "att" ? attOf(m) : k === "active" ? (m.active === false ? "No" : "Yes") : m[k])).join(","));
+      const rows = team.members.map((m) => cols.map(([k]) => cell(k === "age" ? ageOf(m.dob) : k === "unit" ? (unitOf(m.unit) || {}).name : k === "att" ? attOf(m) : k === "active" ? (m.active === false ? "لا" : "نعم") : m[k])).join(","));
       download(`my-team-${todayISO()}.csv`, "﻿" + [cols.map((c) => cell(c[1])).join(","), ...rows].join("\r\n"), "text/csv");
     }
+    else if (a === "delete-account") {
+      const pw = prompt("سيُحذف حسابك وكل أفرادك وسجلات الحضور نهائياً. اكتب كلمة المرور للتأكيد:");
+      if (pw) sync(async () => { await api("delete-account", "POST", { password: pw }); account = null; teamLoaded = false; team = { members: [], meetings: [] }; teamTab = "dashboard"; }, "حُذف حسابك");
+    }
   });
+  document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches && e.target.matches("tr[data-team-open]")) e.target.click(); });
   document.addEventListener("submit", (e) => {
-    if (e.target.id !== "tm-form") return; e.preventDefault();
-    const g = (k) => { const el = document.getElementById("tm-" + k); return el ? el.value.trim() : ""; };
-    const id = e.target.dataset.id || "m" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    const m = { id, name: g("name"), dob: g("dob"), unit: g("unit"), level: g("level"), patrol: g("patrol"), joined: g("joined"), parent: g("parent"), phone: g("phone"), badges: g("badges"), health: g("health"), notes: g("notes"), active: document.getElementById("tm-active").checked };
+    const id = e.target.id;
+    if (!["tm-form", "tm-auth", "tm-profile", "tm-pass"].includes(id)) return;
+    e.preventDefault(); if (teamBusy) return;
+    const g = (k) => { const el = document.getElementById(k); return el ? el.value.trim() : ""; };
+    if (id === "tm-auth") {
+      const err = document.getElementById("au-err"), su = authMode === "signup";
+      const data = { email: g("au-email"), password: document.getElementById("au-pw").value };
+      if (su) Object.assign(data, { name: g("au-name"), unit: g("au-unit") });
+      const fail = (m) => { err.textContent = m; err.hidden = false; };
+      if (su && !data.name) return fail("الرجاء إدخال اسمك.");
+      if (!data.email || !data.password) return fail("الرجاء إدخال البريد الإلكتروني وكلمة المرور.");
+      if (su && data.password.length < 8) return fail("كلمة المرور يجب أن تكون ٨ أحرف على الأقل.");
+      const btn = e.target.querySelector("[type=submit]"); btn.disabled = true;
+      api(su ? "signup" : "login", "POST", data).then(async (r) => { account = r.leader; acctError = ""; teamTab = "dashboard"; await loadTeam(); teamRedraw(); toast(su ? `أهلاً ${account.name}!` : `أهلاً بعودتك ${account.name}`); })
+        .catch((x) => { btn.disabled = false; fail(x.code === "no_database" ? "الحسابات غير متصلة بعد." : x.message); });
+      return;
+    }
+    if (id === "tm-profile") { const name = g("pf-name"), unit = g("pf-unit"), patrols = document.getElementById("pf-patrols").value.split("\n").map((x) => x.trim()).filter(Boolean); sync(async () => { account = (await api("profile", "POST", { name, unit, patrols })).leader; }, "حُفظ الملف"); return; }
+    if (id === "tm-pass") { const current = document.getElementById("pw-cur").value, password = document.getElementById("pw-new").value; if (password.length < 8) { toast("كلمة المرور الجديدة يجب أن تكون ٨ أحرف على الأقل.", "x"); return; } sync(() => api("password", "POST", { current, password }), "تم تغيير كلمة المرور"); return; }
+    const mid = e.target.dataset.id || newId();
+    const m = { id: mid, name: g("tm-name"), dob: g("tm-dob"), unit: g("tm-unit"), level: g("tm-level"), patrol: g("tm-patrol"), joined: g("tm-joined"), parent: g("tm-parent"), phone: g("tm-phone"), badges: g("tm-badges"), health: g("tm-health"), notes: g("tm-notes"), active: document.getElementById("tm-active").checked };
     if (!m.name) return;
-    const i = team.members.findIndex((x) => x.id === id); if (i >= 0) team.members[i] = m; else team.members.push(m);
-    saveTeam(); teamEdit = null; teamRedraw(); toast(i >= 0 ? "Changes saved" : `${m.name} added to your team`);
+    const i = team.members.findIndex((x) => x.id === mid); if (i >= 0) team.members[i] = m; else team.members.push(m);
+    teamEdit = null; sync(() => api("member", "POST", { member: m }), i >= 0 ? "حُفظت التعديلات" : `أُضيف ${m.name} إلى فريقك`);
   });
   document.addEventListener("change", (e) => {
     if (!document.getElementById("team-root")) return;
-    if (e.target.id === "tm-unit") { const lv = levelsFor(e.target.value); document.getElementById("tm-level").innerHTML = `<option value="">Not set</option>${lv.map((l) => `<option>${esc(l)}</option>`).join("")}`; }
+    if (e.target.id === "tm-unit") { const lv = levelsFor(e.target.value); document.getElementById("tm-level").innerHTML = `<option value="">غير محدد</option>${lv.map((l) => `<option>${esc(l)}</option>`).join("")}`; }
     if (e.target.id === "tm-unit-f") { teamUnit = e.target.value; teamRedraw(); }
     if (e.target.id === "tm-date") { attDate = e.target.value; teamRedraw(); }
-    if (e.target.dataset && e.target.dataset.att) document.getElementById("tm-att-n").textContent = `${document.querySelectorAll("[data-att]:checked").length} / ${document.querySelectorAll("[data-att]").length} present`;
+    if (e.target.dataset && e.target.dataset.att) document.getElementById("tm-att-n").textContent = `${document.querySelectorAll("[data-att]:checked").length} / ${document.querySelectorAll("[data-att]").length} حاضر`;
     if (e.target.id === "tm-import" && e.target.files[0]) {
       e.target.files[0].text().then((txt) => {
-        let d; try { d = JSON.parse(txt); } catch (err) { alert("That file isn't a My team backup."); return; }
-        if (!d || !Array.isArray(d.members)) { alert("That file isn't a My team backup."); return; }
-        if (team.members.length && !confirm(`Replace your current team (${team.members.length} members) with the backup (${d.members.length} members)?`)) return;
-        team = { members: d.members, meetings: Array.isArray(d.meetings) ? d.meetings : [] }; saveTeam(); teamRedraw(); toast(`Restored ${d.members.length} members`);
+        let d; try { d = JSON.parse(txt); } catch (err) { d = null; }
+        if (!d || !Array.isArray(d.members)) { toast("هذا الملف ليس نسخة احتياطية لفريقك.", "x"); return; }
+        if (confirm(`إضافة ${d.members.length} أفراد من هذه النسخة إلى حسابك؟ يُحدَّث الأفراد الموجودون مسبقاً.`)) importData(d);
       });
     }
   });
-  document.addEventListener("input", (e) => { if (e.target.id === "tm-q") { teamQ = e.target.value; const r = document.getElementById("team-root"); const pos = e.target.selectionStart; teamRedraw(); const q = document.getElementById("tm-q"); if (q) { q.focus(); q.setSelectionRange(pos, pos); } } });
+  document.addEventListener("input", (e) => { if (e.target.id === "tm-q") { teamQ = e.target.value; const pos = e.target.selectionStart; teamRedraw(); const q = document.getElementById("tm-q"); if (q) { q.focus(); q.setSelectionRange(pos, pos); } } });
 
   function savedPage() {
     return pageHead({ eyebrow: "Your bag", title: "My kit", text: "Everything you've saved, plus ideas from the Idea Lab. Stored on this device.", icon: "bookmark", accent: "#f28c38" }) +
@@ -1008,7 +1167,7 @@
     const views = { home, ages, books, greenbook, redbook, yellowbook, beaverbook, badgebook, games, songs, toolkit, guide, resources, saved: savedPage };
     const detail = { guide: guideDetail, age: ageDetail, session: sessionDetail, game: gameDetail, song: songDetail, tool: toolDetail, resource: resourceDetail };
     main.innerHTML = page === "team" ? teamPage(arg) : page === "resources" ? resources(arg) : views[page] && !(page === "guide" && arg) ? views[page]() : detail[page] ? detail[page](arg) : page === "lab" ? lab(arg, params) : page === "search" ? search(arg || "") : notFound();
-    const sect = { guide: "guide", age: "ages", session: "books", greenbook: "books", redbook: "books", yellowbook: "books", beaverbook: "books", badgebook: "books", game: "resources", song: "resources", games: "resources", songs: "resources", tool: "toolkit", resource: "resources" }[page] || page;
+    const sect = { guide: "guide", age: "ages", session: "books", greenbook: "books", redbook: "books", yellowbook: "books", beaverbook: "books", badgebook: "books", game: "resources", song: "resources", games: "resources", songs: "resources", tool: "resources", toolkit: "resources", resource: "resources" }[page] || page;
     document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href").slice(1) === sect));
     document.getElementById("nav").classList.remove("open");
     document.getElementById("menu-btn").setAttribute("aria-expanded", "false");
