@@ -161,6 +161,8 @@ module.exports = async function handler(req, res) {
       if (pw.length < 8) return send(400, { error: "كلمة المرور يجب أن تكون ٨ أحرف على الأقل." });
       if (pw.length > 200) return send(400, { error: "كلمة المرور طويلة جداً." });
       if (!isUnit(unit)) unit = "";
+      const firstAccount = (await q(`SELECT count(*)::int AS n FROM leaders`))[0].n === 0;
+      if (!unit && !firstAccount) return send(400, { error: "الرجاء اختيار وحدتك." });
       const f = (await q(`SELECT count, last_at FROM login_fails WHERE email = $1`, ["signup:" + email]))[0];
       if (f && f.count >= MAX_FAILS && Date.now() - new Date(f.last_at).getTime() < 15 * 60e3) return send(429, { error: "محاولات خاطئة كثيرة. انتظر ١٥ دقيقة وحاول مجدداً." });
       if ((await q(`SELECT 1 FROM leaders WHERE email = $1`, [email])).length) return send(409, { error: "يوجد حساب بهذا البريد الإلكتروني. سجّل الدخول بدلاً من ذلك." });

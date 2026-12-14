@@ -814,7 +814,7 @@
       <form class="tm-auth panel" id="tm-auth" novalidate>
         <div class="seg tm-auth-tabs"><button type="button" data-auth="login" aria-pressed="${!su}">تسجيل الدخول</button><button type="button" data-auth="signup" aria-pressed="${su}">إنشاء حساب</button></div>
         ${su ? `<label class="field"><span>اسمك</span><input id="au-name" autocomplete="name" required dir="auto"></label>
-        <label class="field"><span>وحدتك</span><select id="au-unit"><option value="">اختر…</option>${unitOpts("")}</select></label>` : ""}
+        <label class="field"><span>وحدتك</span><select id="au-unit" required><option value="">اختر…</option>${unitOpts("")}</select></label>` : ""}
         <label class="field"><span>البريد الإلكتروني</span><input id="au-email" type="email" autocomplete="email" required dir="ltr"></label>
         <label class="field"><span>كلمة المرور${su ? " (٨ أحرف على الأقل)" : ""}</span><input id="au-pw" type="password" autocomplete="${su ? "new-password" : "current-password"}" required minlength="${su ? 8 : 1}" dir="ltr"></label>
         ${su ? `<label class="field"><span>رمز الفوج (من قائد الفوج)</span><input id="au-code" autocomplete="off" dir="ltr" placeholder="للدخول فوراً"></label>` : ""}
@@ -952,7 +952,7 @@
     const avg = (list) => { const v = list.map(attOf).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
     return `<details class="panel tm-patrol-edit"${names.length ? "" : " open"}><summary><b>طلائع ${esc(unitName(unit))}:</b> ${names.map(esc).join("، ") || "لا طلائع بعد"} <span class="tm-link">تعديل</span></summary>
         <form id="tm-patrols-form"><label class="field"><span>اكتب كل طليعة في سطر</span><textarea id="tm-patrols" rows="4" dir="auto">${esc(names.join("\n"))}</textarea></label><button class="btn sm" type="submit">${ic("check")}حفظ الطلائع</button></form></details>
-      <p class="muted tm-dnd-hint">${ic("hand")}اسحب أي فرد وأفلته في طليعته. على الهاتف: اضغط مطوّلاً على الاسم ثم اسحب.</p>
+      <p class="muted tm-dnd-hint">${ic("hand")}اسحب أي فرد وأفلته في طليعته، أو على الشريط الذي يظهر أسفل الشاشة. على الهاتف: اضغط مطوّلاً على الاسم حتى يرتفع، ثم اسحب.</p>
       <div class="tm-patrols">${groups.map(([p, list, c, val]) => `<div class="tm-patrol" style="--c:${c}" data-drop-patrol="${esc(val === undefined ? p : val)}">
         <div class="tm-patrol-top"><span class="tm-patrol-ic">${ic("flag")}</span><div><b dir="auto">${esc(p)}</b><small>${list.length} أفراد${avg(list) != null ? " · حضور " + avg(list) + "%" : ""}</small></div></div>
         ${list.length ? `<ul>${list.sort((a, b) => String(a.name).localeCompare(String(b.name))).map((m) => { const a = ageOf(m.dob), at = attOf(m); return `<li data-drag-id="${m.id}"><button data-team-open="${m.id}"><span class="tm-av">${esc((m.name || "?").trim().charAt(0))}</span><span class="tm-pm"><b dir="auto">${esc(m.name)}</b><small dir="auto">${[a != null ? a + " سنة" : "", m.level].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</small></span>${at != null ? `<em>${at}%</em>` : ""}</button></li>`; }).join("")}</ul>` : `<p class="muted tm-empty">${val === "" ? "كل الأفراد في طلائع." : "أفلت الأفراد هنا."}</p>`}
@@ -1011,10 +1011,11 @@
             <button class="btn sm" type="submit">${ic("up")}استيراد الآن</button><p class="muted" id="sb-out" aria-live="polite"></p></form>
         </div>
         <h4 style="margin-top:1.4rem">القادة على الموقع (${a.leaders.length})${pending.length ? ` · <span class="tm-pending">${pending.length} بانتظار الموافقة</span>` : ""}</h4>
-        <div class="tm-table"><table><thead><tr><th>الاسم</th><th>البريد الإلكتروني</th><th>الوحدة</th><th>الحالة</th><th>آخر دخول</th><th></th></tr></thead><tbody>${a.leaders.map((l) => `<tr data-leader="${esc(l.email)}">
+        <div class="tm-table"><table><thead><tr><th>الاسم</th><th>البريد الإلكتروني</th><th>الوحدة</th><th>الحالة</th><th>مدير</th><th>آخر دخول</th><th></th></tr></thead><tbody>${a.leaders.map((l) => `<tr data-leader="${esc(l.email)}">
           <td dir="auto"><b>${esc(l.name)}</b>${l.is_admin ? ` <span class="tag gray">مدير</span>` : ""}${l.role ? `<br><small class="muted" dir="ltr">${esc(l.role)}</small>` : ""}</td><td dir="ltr">${esc(l.email)}</td>
           <td><select class="lu">${ROLE_UNITS.map(([v, t]) => `<option value="${v}"${v === (l.unit || "") ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></td>
           <td><label class="tm-check" style="margin:0"><input type="checkbox" class="la"${l.approved ? " checked" : ""}${l.is_admin ? " disabled" : ""}> ${l.approved ? "مفعّل" : "بانتظار الموافقة"}</label></td>
+          <td><label class="tm-check" style="margin:0" title="يرى كل الوحدات ولوحة المدير"><input type="checkbox" class="lad"${l.is_admin ? " checked" : ""}${l.email === account.email ? " disabled" : ""}> مدير</label></td>
           <td>${l.last_login ? fmtDate(String(l.last_login).slice(0, 10)) : "–"}</td><td><button class="btn sm" data-team="save-leader">حفظ</button></td></tr>`).join("")}</tbody></table></div>`;
     } catch (e) { box.innerHTML = `<h3>المدير</h3><p class="muted">${esc(e.message)}</p>`; }
   }
@@ -1082,65 +1083,111 @@
     }
     else if (a === "save-leader") {
       const row = t.closest("tr"), email = row.dataset.leader;
-      sync(async () => { await api("admin-leader", "POST", { email, unit: row.querySelector(".lu").value, approved: row.querySelector(".la").checked, admin: !!row.querySelector(".tag") }); }, "حُفظ القائد");
+      sync(async () => { await api("admin-leader", "POST", { email, unit: row.querySelector(".lu").value, approved: row.querySelector(".la").checked || row.querySelector(".lad").checked, admin: row.querySelector(".lad").checked }); await loadAccount(); }, "حُفظ القائد");
     }
     else if (a === "code-off") { if (confirm("إيقاف رمز الفوج؟ كل حساب جديد سينتظر موافقتك.")) sync(() => api("admin-code", "POST", { code: "" }), "أُوقف الرمز"); }
   });
   // ----- drag members between patrols -----
-  let drag = null;
-  const dropAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest("[data-drop-patrol]"); };
-  function dragStart(d, x, y) {
-    const r = d.li.getBoundingClientRect();
-    d.ghost = d.li.cloneNode(true); d.ghost.className = "tm-ghost";
-    Object.assign(d.ghost.style, { width: r.width + "px", left: r.left + "px", top: r.top + "px" });
-    d.dx = x - r.left; d.dy = y - r.top; document.body.appendChild(d.ghost);
-    d.li.classList.add("tm-dragging"); document.body.classList.add("tm-drag-on"); d.on = true;
-    if (navigator.vibrate && d.touch) navigator.vibrate(15);
+  // Mouse: press and move. Touch: hold ~0.35 s without moving, then drag (a quick swipe still scrolls).
+  // While dragging, a bar of patrol targets stays pinned at the bottom of the screen, and the page
+  // auto-scrolls when the finger/mouse is held near the top or bottom edge.
+  let drag = null, lastDrag = 0;
+  const dropAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest && el.closest("[data-drop-patrol]"); };
+  function dragDock(unit, from) {
+    const names = patrolsOf(unit);
+    const dock = document.createElement("div");
+    dock.className = "tm-dock"; dock.dir = "rtl";
+    dock.innerHTML = `<small>أفلت هنا</small><div>${names.map((p, i) => `<span data-drop-patrol="${esc(p)}" style="--c:${PATROL_COLORS[i % PATROL_COLORS.length]}"${p === from ? ' class="cur"' : ""}>${esc(p)}</span>`).join("")}<span data-drop-patrol="" style="--c:#9aa49f"${from ? "" : ' class="cur"'}>بلا طليعة</span></div>`;
+    document.body.appendChild(dock);
+    return dock;
   }
-  function dragMove(x, y) {
-    if (!drag || !drag.on) return;
-    drag.ghost.style.left = x - drag.dx + "px"; drag.ghost.style.top = y - drag.dy + "px";
-    const t = dropAt(x, y);
-    document.querySelectorAll(".tm-patrol.drop").forEach((p) => { if (p !== t) p.classList.remove("drop"); });
-    if (t) t.classList.add("drop");
-    if (y < 70) window.scrollBy(0, -12); else if (y > innerHeight - 70) window.scrollBy(0, 12);
+  function dragStart(d) {
+    const m = team.members.find((z) => z.id === d.id);
+    if (!m) { drag = null; return; }
+    d.on = true;
+    d.ghost = document.createElement("div");
+    d.ghost.className = "tm-ghost"; d.ghost.dir = "auto";
+    d.ghost.innerHTML = `<span class="tm-av">${esc((m.name || "?").trim().charAt(0))}</span><b>${esc(m.name)}</b>`;
+    document.body.appendChild(d.ghost);
+    d.dock = dragDock(singleUnit(), m.patrol || "");
+    d.li.classList.add("tm-dragging"); document.body.classList.add("tm-drag-on");
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
+    if (d.touch && navigator.vibrate) navigator.vibrate(12);
+    place(d); d.last = 0; d.raf = requestAnimationFrame(tick);
   }
-  function dragEnd(x, y) {
-    const d = drag; drag = null; if (!d) return; clearTimeout(d.timer);
+  function place(d) {
+    d.ghost.style.transform = `translate3d(${d.x - 24}px, ${d.y - 28}px, 0)`;
+    const t = dropAt(d.x, d.y);
+    if (t !== d.target) { if (d.target) d.target.classList.remove("drop"); if (t) t.classList.add("drop"); d.target = t; }
+  }
+  function tick(now) { // auto-scroll while held near an edge (keeps going even when the pointer is still)
+    const d = drag; if (!d || !d.on) return;
+    const dt = Math.min(500, d.last ? now - d.last : 16); d.last = now; // speed by time, so slow phones scroll as fast
+    const dock = d.dock ? d.dock.offsetHeight + 20 : 0, top = 150, zone = 90, h = innerHeight;
+    let f = 0;
+    if (d.y < top) f = -(top - Math.max(0, d.y)) / top;
+    else if (d.y > h - dock - zone && d.y < h - dock) f = (d.y - (h - dock - zone)) / zone;
+    if (f) { window.scrollTo({ top: window.scrollY + f * 1.4 * dt, behavior: "instant" }); place(d); }
+    d.raf = requestAnimationFrame(tick);
+  }
+  function dragEnd(drop) {
+    const d = drag; drag = null; if (!d) return;
+    clearTimeout(d.timer);
     if (!d.on) return;
-    d.ghost.remove(); d.li.classList.remove("tm-dragging"); document.body.classList.remove("tm-drag-on");
+    cancelAnimationFrame(d.raf); lastDrag = Date.now();
+    const t = drop ? dropAt(d.x, d.y) : null;
+    d.ghost.remove(); d.dock.remove(); d.li.classList.remove("tm-dragging"); document.body.classList.remove("tm-drag-on");
     document.querySelectorAll(".tm-patrol.drop").forEach((p) => p.classList.remove("drop"));
-    d.justDragged = true; setTimeout(() => { d.justDragged = false; }, 0);
-    lastDrag = Date.now();
-    const t = x == null ? null : dropAt(x, y); if (!t) return;
+    if (!t) return;
     const m = team.members.find((z) => z.id === d.id), to = t.dataset.dropPatrol;
     if (!m || (m.patrol || "") === to) return;
-    m.patrol = to;
-    sync(() => api("member", "POST", { member: m }), to ? `نُقل ${m.name} إلى ${to}` : `أُخرج ${m.name} من الطليعة`);
+    m.patrol = to; teamRedraw(); // move it on screen straight away, then save
+    const card = document.querySelector(`[data-drop-patrol="${CSS.escape(to)}"].tm-patrol`);
+    if (card) { card.classList.add("landed"); setTimeout(() => card.classList.remove("landed"), 700); }
+    api("member", "POST", { member: m }).then(() => toast(to ? `نُقل ${m.name} إلى ${to}` : `أُخرج ${m.name} من الطليعة`))
+      .catch((e) => { toast(e.status === 401 ? "تم تسجيل خروجك. ادخل من جديد." : e.message, "x"); loadTeam().then(teamRedraw); });
   }
-  let lastDrag = 0;
-  document.addEventListener("pointerdown", (e) => {
-    const li = e.target.closest && e.target.closest("[data-drag-id]");
-    if (!li || e.button > 0 || teamBusy) return;
-    const d = drag = { li, id: li.dataset.dragId, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse", on: false };
-    if (d.touch) d.timer = setTimeout(() => { if (drag === d) dragStart(d, d.x, d.y); }, 380);
+  const dragItem = (e) => e.target.closest && e.target.closest("#team-root [data-drag-id]");
+  // mouse
+  document.addEventListener("mousedown", (e) => {
+    const li = dragItem(e); if (!li || e.button !== 0) return;
+    e.preventDefault(); // no text selection
+    drag = { li, id: li.dataset.dragId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, touch: false, on: false };
   });
-  document.addEventListener("pointermove", (e) => {
-    if (!drag) return;
-    if (!drag.on) {
-      const far = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6;
-      if (!far) return;
-      if (drag.touch) { clearTimeout(drag.timer); drag = null; return; } // moved before the long press: it's a scroll
-      dragStart(drag, e.clientX, e.clientY);
-    }
-    drag.x = e.clientX; drag.y = e.clientY; dragMove(e.clientX, e.clientY);
+  document.addEventListener("mousemove", (e) => {
+    const d = drag; if (!d || d.touch) return;
+    d.x = e.clientX; d.y = e.clientY;
+    if (!d.on) { if (Math.hypot(d.x - d.sx, d.y - d.sy) > 5) dragStart(d); return; }
+    place(d);
   });
-  document.addEventListener("pointerup", (e) => dragEnd(e.clientX, e.clientY));
-  document.addEventListener("pointercancel", () => { if (drag && drag.on) dragEnd(null, null); else if (drag) { clearTimeout(drag.timer); drag = null; } });
-  document.addEventListener("touchmove", (e) => { if (drag && drag.on) { e.preventDefault(); dragMove(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });
-  document.addEventListener("contextmenu", (e) => { if (drag && e.target.closest && e.target.closest("[data-drag-id]")) e.preventDefault(); });
-  document.addEventListener("click", (e) => { if (Date.now() - lastDrag < 250 && e.target.closest && e.target.closest("[data-drag-id]")) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
-  document.addEventListener("dragstart", (e) => { if (e.target.closest && e.target.closest("[data-drag-id]")) e.preventDefault(); });
+  document.addEventListener("mouseup", () => { if (drag && !drag.touch) dragEnd(true); });
+  window.addEventListener("scroll", () => { if (drag && drag.on) place(drag); }, { passive: true }); // mouse wheel while dragging
+  window.addEventListener("blur", () => { if (drag) dragEnd(false); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && drag) dragEnd(false); });
+  // touch
+  document.addEventListener("touchstart", (e) => {
+    const li = dragItem(e); if (!li || e.touches.length > 1) { if (drag) dragEnd(false); return; }
+    const t = e.touches[0];
+    const d = drag = { li, id: li.dataset.dragId, x: t.clientX, y: t.clientY, sx: t.clientX, sy: t.clientY, touch: true, on: false };
+    li.classList.add("tm-press");
+    d.timer = setTimeout(() => { li.classList.remove("tm-press"); if (drag === d) dragStart(d); }, 350);
+  }, { passive: true });
+  document.addEventListener("touchmove", (e) => {
+    const d = drag; if (!d || !d.touch) return;
+    const t = e.touches[0]; d.x = t.clientX; d.y = t.clientY;
+    if (!d.on) { if (Math.hypot(d.x - d.sx, d.y - d.sy) > 8) { clearTimeout(d.timer); d.li.classList.remove("tm-press"); drag = null; } return; } // a scroll, not a drag
+    e.preventDefault(); place(d);
+  }, { passive: false });
+  document.addEventListener("touchend", (e) => {
+    const d = drag; if (!d || !d.touch) return;
+    d.li.classList.remove("tm-press");
+    if (d.on) e.preventDefault(); // no tap/click after a drag
+    dragEnd(true);
+  }, { passive: false });
+  document.addEventListener("touchcancel", () => { if (drag && drag.touch) { drag.li.classList.remove("tm-press"); dragEnd(false); } });
+  document.addEventListener("contextmenu", (e) => { if (dragItem(e)) e.preventDefault(); }); // long-press menu
+  document.addEventListener("click", (e) => { if (Date.now() - lastDrag < 350 && dragItem(e)) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  document.addEventListener("dragstart", (e) => { if (dragItem(e)) e.preventDefault(); });
 
   document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches && e.target.matches("tr[data-team-open]")) e.target.click(); });
   document.addEventListener("submit", (e) => {
@@ -1154,6 +1201,7 @@
       if (su) Object.assign(data, { name: g("au-name"), unit: g("au-unit"), code: g("au-code") });
       const fail = (m) => { err.textContent = m; err.hidden = false; };
       if (su && !data.name) return fail("الرجاء إدخال اسمك.");
+      if (su && !data.unit) return fail("الرجاء اختيار وحدتك.");
       if (!data.email || !data.password) return fail("الرجاء إدخال البريد الإلكتروني وكلمة المرور.");
       if (su && data.password.length < 8) return fail("كلمة المرور يجب أن تكون ٨ أحرف على الأقل.");
       const btn = e.target.querySelector("[type=submit]"); btn.disabled = true;
