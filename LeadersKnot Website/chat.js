@@ -130,6 +130,9 @@
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let index = null;
   const history = []; // {role, content}
+  // A random id for this conversation, so saved chats can be grouped (new on each page load and "new chat").
+  const newChatId = () => (W.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+  let chatId = newChatId();
 
   function md(text) {
     const inline = (s) => esc(s)
@@ -233,7 +236,7 @@
       const keywords = needKeywords ? await getKeywords(question) : [];
       const prevQuestion = (history.filter((m) => m.role === "user").pop() || {}).content || "";
       const { context, sources } = small ? { context: "", sources: [] } : pickContext(question, keywords, prevQuestion);
-      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "answer", messages: history.slice(-8).concat([{ role: "user", content: question }]), context }) });
+      const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: "answer", chatId, messages: history.slice(-8).concat([{ role: "user", content: question }]), context }) });
       if (!r.ok) {
         if (r.status === 429) { let wait = 0; try { wait = (await r.clone().json()).retryAfter || 0; } catch (e) {} refreshAllowance(); throw new Error(limitMessage(wait)); }
         let msg = ""; try { msg = (await r.json()).error || ""; } catch (e) {}
@@ -575,6 +578,6 @@
     $("log").addEventListener("click", (e) => { const b = e.target.closest(".copy-table"); if (b) copyTable(b); });
     setupLab();
     document.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ask)));
-    $("clear").addEventListener("click", () => { history.length = 0; $("log").innerHTML = ""; $("welcome").hidden = false; $("q").focus(); });
+    $("clear").addEventListener("click", () => { history.length = 0; chatId = newChatId(); $("log").innerHTML = ""; $("welcome").hidden = false; $("q").focus(); });
   });
 })(typeof window !== "undefined" ? window : globalThis);

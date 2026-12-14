@@ -48,7 +48,15 @@ async function checkAllowance(hash) {
   return row ? { allowed: !!row.allowed, used: Number(row.used) || 0, budget: USAGE_BUDGET, retryAfter: row.retry_after_seconds || 0 } : null;
 }
 const usagePoints = (u) => u ? (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + OUTPUT_WEIGHT * (u.output_tokens || 0) : 0;
-async function recordUsage(hash, points) { if (points > 0) await supabaseRpc("record_chat_usage", { p_ip_hash: hash, p_units: Math.round(points) }); }
+// Records an answer's points; for real answers also the question (user_input) and answer (model_output).
+async function recordUsage(hash, points, chat) {
+  if (!(points > 0)) return;
+  const args = { p_ip_hash: hash, p_units: Math.round(points) };
+  if (chat) Object.assign(args, { p_user_input: chat.input, p_model_output: chat.output, p_chat_id: String(chat.id || "").slice(0, 64) || null });
+  const ok = await supabaseRpc("record_chat_usage", args);
+  // Database not updated yet (old 2-field function)? Still count the usage, just without the text.
+  if (!ok && chat) await supabaseRpc("record_chat_usage", { p_ip_hash: hash, p_units: Math.round(points) });
+}
 
 // The chatbot's editable rules and extra knowledge live in /chatbot/*.md (plain Markdown, edit them on GitHub).
 // HTML comments (<!-- ... -->) in those files are ignored.
@@ -151,6 +159,7 @@ module.exports = async function handler(req, res) {
       if (allowance && !allowance.allowed) { res.status(429).json({ error: "limit", retryAfter: allowance.retryAfter }); return; }
       const context = String(body.context || "").slice(0, 20000);
       const last = messages[messages.length - 1];
+      const question = last.content; // the leader's own words, before site content is attached
       last.content = `<site_content>\n${context || "(لا توجد مقتطفات مطابقة)"}\n</site_content>\n\nسؤال القائد:\n${last.content}`;
       const r = await callClaude(key, {
         model: process.env.CHAT_MODEL || "claude-haiku-5-5",
@@ -168,7 +177,7 @@ module.exports = async function handler(req, res) {
       res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" });
       // Pass the stream through to the page, and read Claude's token counts from it on the way.
       const reader = r.body.getReader(), dec = new TextDecoder();
-      let pending = "", usage = {};
+      let pending = "", usage = {}, answerText = "", stopReason = null;
       for (;;) {
         const { done, value } = await reader.read(); if (done) break;
         res.write(Buffer.from(value));
@@ -180,10 +189,13 @@ module.exports = async function handler(req, res) {
             const ev = JSON.parse(line.slice(5));
             if (ev.type === "message_start" && ev.message && ev.message.usage) Object.assign(usage, ev.message.usage);
             if (ev.type === "message_delta" && ev.usage) Object.assign(usage, ev.usage);
+            if (ev.type === "message_delta" && ev.delta && ev.delta.stop_reason) stopReason = ev.delta.stop_reason;
+            if (ev.type === "content_block_delta" && ev.delta && ev.delta.text) answerText += ev.delta.text;
           } catch (e) {}
         }
       }
-      await recordUsage(hash, usagePoints(usage)); // before ending, so the serverless function isn't frozen first
+      // Before ending, so the serverless function isn't frozen first.
+      await recordUsage(hash, usagePoints(usage), { input: question, output: answerText + (stopReason === "max_tokens" ? "\n[cut off: length limit]" : ""), id: body.chatId });
       res.end();
       return;
     }
