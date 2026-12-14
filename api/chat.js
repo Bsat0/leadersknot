@@ -48,6 +48,10 @@ async function checkAllowance(hash) {
   return row ? { allowed: !!row.allowed, used: Number(row.used) || 0, budget: USAGE_BUDGET, retryAfter: row.retry_after_seconds || 0 } : null;
 }
 const usagePoints = (u) => u ? (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0) + OUTPUT_WEIGHT * (u.output_tokens || 0) : 0;
+// Saves the question and Knot AI's answer to Supabase (see chatbot/supabase-chat-logs.sql). Never blocks the chat.
+async function logChat(hash, chatId, question, answer, points, stopReason) {
+  await supabaseRpc("log_chat", { p_visitor: hash, p_chat_id: String(chatId || "").slice(0, 64), p_question: question, p_answer: answer, p_points: Math.round(points || 0), p_stop_reason: stopReason || null });
+}
 async function recordUsage(hash, points) { if (points > 0) await supabaseRpc("record_chat_usage", { p_ip_hash: hash, p_units: Math.round(points) }); }
 
 // The chatbot's editable rules and extra knowledge live in /chatbot/*.md (plain Markdown, edit them on GitHub).
@@ -151,6 +155,7 @@ module.exports = async function handler(req, res) {
       if (allowance && !allowance.allowed) { res.status(429).json({ error: "limit", retryAfter: allowance.retryAfter }); return; }
       const context = String(body.context || "").slice(0, 20000);
       const last = messages[messages.length - 1];
+      const question = last.content; // the leader's own words, before site content is attached
       last.content = `<site_content>\n${context || "(لا توجد مقتطفات مطابقة)"}\n</site_content>\n\nسؤال القائد:\n${last.content}`;
       const r = await callClaude(key, {
         model: process.env.CHAT_MODEL || "claude-haiku-5-5",
@@ -168,7 +173,7 @@ module.exports = async function handler(req, res) {
       res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" });
       // Pass the stream through to the page, and read Claude's token counts from it on the way.
       const reader = r.body.getReader(), dec = new TextDecoder();
-      let pending = "", usage = {};
+      let pending = "", usage = {}, answerText = "", stopReason = null;
       for (;;) {
         const { done, value } = await reader.read(); if (done) break;
         res.write(Buffer.from(value));
@@ -180,10 +185,14 @@ module.exports = async function handler(req, res) {
             const ev = JSON.parse(line.slice(5));
             if (ev.type === "message_start" && ev.message && ev.message.usage) Object.assign(usage, ev.message.usage);
             if (ev.type === "message_delta" && ev.usage) Object.assign(usage, ev.usage);
+            if (ev.type === "message_delta" && ev.delta && ev.delta.stop_reason) stopReason = ev.delta.stop_reason;
+            if (ev.type === "content_block_delta" && ev.delta && ev.delta.text) answerText += ev.delta.text;
           } catch (e) {}
         }
       }
-      await recordUsage(hash, usagePoints(usage)); // before ending, so the serverless function isn't frozen first
+      // Before ending, so the serverless function isn't frozen first.
+      const points = usagePoints(usage);
+      await Promise.all([recordUsage(hash, points), logChat(hash, body.chatId, question, answerText, points, stopReason)]);
       res.end();
       return;
     }
