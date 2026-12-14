@@ -419,15 +419,22 @@
   // ---------- usage allowance (rolling 3-hour window, checked on the server) ----------
   const fmtWait = (sec) => { const m = Math.max(1, Math.ceil(sec / 60)); const h = Math.floor(m / 60); return h ? `${h} h ${m % 60} min` : `${m} min`; };
   const limitMessage = (sec) => `You've used your Knot AI allowance for now. ${sec ? "Try again in " + fmtWait(sec) + "." : "Please try again a bit later."}`;
+  const PLAN_POINTS = 19000, QUESTION_POINTS = 9500; // typical usage measured on the live chatbot
+  const fmtNum = (n) => Math.round(n).toLocaleString("en-US");
   async function refreshAllowance() {
     try {
       const a = await fetch("/api/chat?allowance=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null));
       const box = $("allow"); if (!a || a.off || !box) return;
-      const pct = Math.min(100, Math.round((a.used / a.budget) * 100));
-      box.hidden = pct < 1;
-      box.querySelector("i").style.width = pct + "%";
-      box.classList.toggle("high", pct >= 80);
-      box.querySelector(".txt").textContent = pct >= 100 ? `Allowance used up · back in ${fmtWait(a.retryAfter)}` : `${pct}% of your 3-hour allowance used`;
+      const used = Math.min(a.used, a.budget), left = Math.max(0, a.budget - a.used);
+      const leftPct = Math.round((left / a.budget) * 100);
+      box.hidden = false;
+      box.classList.toggle("high", leftPct <= 20);
+      box.querySelectorAll(".bar i").forEach((i) => { i.style.width = leftPct + "%"; });
+      box.querySelector(".txt").textContent = left > 0 ? `${leftPct}% of your allowance left` : `Allowance used up · back in ${fmtWait(a.retryAfter)}`;
+      $("aUsed").textContent = `${fmtNum(used)} of ${fmtNum(a.budget)} points`;
+      $("aLeft").textContent = left > 0 ? `${fmtNum(left)} points (${leftPct}%)` : `none · back in ${fmtWait(a.retryAfter)}`;
+      const plans = Math.floor(left / PLAN_POINTS), qs = Math.floor(left / QUESTION_POINTS);
+      $("aEq").textContent = left > 0 ? (plans >= 1 ? `${plans} full plan${plans > 1 ? "s" : ""} or ${qs} questions` : qs >= 1 ? `${qs} question${qs > 1 ? "s" : ""}` : "one short question") : "–";
     } catch (e) {}
   }
 
@@ -453,6 +460,8 @@
     $("q").addEventListener("input", autosize);
     setupVoice();
     refreshAllowance();
+    $("allowBtn").addEventListener("click", () => { const p = $("allowPanel"), open = p.hidden; p.hidden = !open; $("allowBtn").setAttribute("aria-expanded", String(open)); if (open) refreshAllowance(); });
+    document.addEventListener("click", (e) => { if (!e.target.closest("#allow")) { $("allowPanel").hidden = true; $("allowBtn").setAttribute("aria-expanded", "false"); } });
     $("log").addEventListener("click", (e) => { const b = e.target.closest(".copy-table"); if (b) copyTable(b); });
     document.querySelectorAll("[data-ask]").forEach((b) => b.addEventListener("click", () => ask(b.dataset.ask)));
     $("clear").addEventListener("click", () => { history.length = 0; $("log").innerHTML = ""; $("welcome").hidden = false; $("q").focus(); });
