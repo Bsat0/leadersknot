@@ -271,22 +271,42 @@
       <div class="meta">${it.players ? `<span class="tag gray">${ic("users")}${esc(it.players)}</span>` : ""}${it.place ? `<span class="tag gray">${ic(/خارج/.test(it.place) ? "tent" : /داخل/.test(it.place) ? "home" : "compass")}${esc(it.place)}</span>` : ""}${it.time ? `<span class="tag gray">${ic("clock")}${esc(it.time)}</span>` : ""}
       <span style="display:inline-flex;gap:3px;align-items:center;margin-inline-start:auto">${ageDots(it.ages)}</span></div>
       ${it.page ? `<a class="res-page" href="${esc(pdfAt(r, it.page))}" target="_blank" rel="noopener">${ic("book")}الصفحة ${arNum(it.page)} في الكتاب</a>` : ""}</article>`; };
-  function resources() {
+  // Resources hub: step 1 pick what to check out, step 2 pick the book or list, then the content.
+  const resCount = (keys) => RES.filter((x) => keys.includes(x.key)).reduce((a, r) => a + r.sections.reduce((b, s) => b + s.items.length, 0), 0);
+  const RES_CATS = [
+    { id: "games", icon: "dice", c: "#7c5cff", en: "Games", ar: "الألعاب", sub: "ألعاب الموقع مع تغييرات، والكتاب الكبير للألعاب بجزأيه", keys: ["gamesv1", "gamesv2"], site: [["#games", "dice", "#7c5cff", "ألعاب الموقع", "Games with twists", () => `${arNum(GAMES.length)} لعبة في ${arNum(CATS.length)} فئات، لكل منها تغيير يجعلها جديدة`]] },
+    { id: "songs", icon: "music", c: "#da6bff", en: "Songs & yells", ar: "الأناشيد والصرخات", sub: "كتاب الصرخات كاملاً: للحلقة والمخيم والسمر", href: "#songs", count: () => SONGS.length },
+    { id: "cubs", icon: "paw", c: "#c9a400", en: "Cubs activities", ar: "أنشطة الزهرات والجراميز", sub: "أنشطة لمجالات النمو الستة: الجسدي، الإبداع، الشخصية، العاطفي، الاجتماعي والروحي", keys: ["cubs-physical", "cubs-creativity", "cubs-character", "cubs-affective", "cubs-social", "cubs-spiritual"] },
+    { id: "pioneering", icon: "knot", c: "#c28a00", en: "Pioneering projects", ar: "مشاريع الريادة", sub: "مشاريع الحبال والعُقد والأخشاب للمخيم", href: "#resource/pioneering", count: () => resCount(["pioneering"]) },
+  ];
+  const catCount = (c) => (c.count ? c.count() : resCount(c.keys || []) + (c.site ? GAMES.length : 0));
+  const RES_BACK = (r) => { const c = RES_CATS.find((x) => (x.keys || []).includes(r.key)); return c ? "#resources/" + c.id : "#resources"; };
+  const bookCard = (r) => { const [i, c] = resLook(r), n = r.sections.reduce((a, s) => a + s.items.length, 0);
+    return `<a class="card rv res-book" style="--c:${c}" href="#resource/${r.key}"><div class="card-top"><span class="ico-badge">${ic(i)}</span><span class="tag gray">${arNum(n)} بنداً</span></div><h3>${esc(r.title)}</h3><small class="muted" dir="ltr" lang="en">${esc(r.en || "")}</small><p>${esc(r.about || "")}</p><div class="meta"><span class="tag gray">${ic("pen")}${esc(r.by || "")}</span></div></a>`; };
+  function resources(cat) {
+    const C = RES_CATS.find((x) => x.id === cat);
+    if (C) {
+      const site = (C.site || []).map(([h, i, c, ar, en, txt]) => `<a class="card rv res-book" style="--c:${c}" href="${h}"><div class="card-top"><span class="ico-badge">${ic(i)}</span><span class="tag gray">على الموقع</span></div><h3>${ar}</h3><small class="muted" dir="ltr" lang="en">${en}</small><p>${txt()}</p></a>`).join("");
+      return pageHead({ eyebrow: C.en, title: C.ar, text: C.sub, icon: C.icon, accent: C.c, crumb: ["#resources", "الموارد"], rtl: true }) +
+        `<section class="section" dir="rtl" lang="ar"><div class="wrap"><h2 class="res-step"><span>٢</span>اختر ما تريد تصفّحه</h2>
+          <div class="grid">${site}${RES.filter((r) => (C.keys || []).includes(r.key)).map(bookCard).join("")}</div></div></section>`;
+    }
     const total = RES_ITEMS.length;
-    return pageHead({ eyebrow: "LSA Leaders Portal", title: "مكتبة الموارد", text: `فهرس عربي لكتب قسم الموارد في بوابة القادة: ${arNum(total)} لعبة ونشاط ومشروع. لكل بند ملخّص قصير بكلماتنا ورابط إلى صفحته في الكتاب الأصلي.`, icon: "book", accent: "#0e9aa7", rtl: true }) +
+    return pageHead({ eyebrow: "Resources", title: "الموارد", text: "كل ما تحتاجه للاجتماع في مكان واحد: الألعاب، الأناشيد والصرخات، وكتب الموارد من بوابة القادة. اختر ما تريد تصفّحه.", icon: "scroll", accent: "#0e9aa7", rtl: true }) +
       `<section class="section" dir="rtl" lang="ar"><div class="wrap">
-        <div class="filters"><input id="res-q" class="grow" type="search" placeholder="ابحث في كل الموارد: اسم لعبة، مهارة، مكان…" aria-label="Search resources"><select id="res-age" aria-label="Age group"><option value="">كل الأعمار</option>${AGES.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select><button class="btn sm" id="res-random">${ic("dice")}Surprise me</button><span class="result-count" id="res-count"></span></div>
-        <div id="res-hits"></div>
-        <div class="grid" id="res-shelf">${RES.map((r) => { const [i, c] = resLook(r), n = r.sections.reduce((a, s) => a + s.items.length, 0);
-          return `<a class="card rv res-book" style="--c:${c}" href="#resource/${r.key}"><div class="card-top"><span class="ico-badge">${ic(i)}</span><span class="tag gray">${arNum(n)} بنداً</span></div><h3>${esc(r.title)}</h3><small class="muted" dir="ltr" lang="en">${esc(r.en || "")}</small><p>${esc(r.about || "")}</p><div class="meta"><span class="tag gray">${ic("pen")}${esc(r.by || "")}</span></div></a>`; }).join("")}</div>
-        <div class="callout" style="margin-top:2rem">${ic("shield")}<div>الكتب الأصلية بالإنكليزية ومحفوظة الحقوق لمؤلفيها، لذلك لا ننقل نصّها هنا: الملخّصات من كتابتنا، والتفاصيل الكاملة في الكتاب عبر رابط الصفحة.</div></div>
+        <h2 class="res-step"><span>١</span>ماذا تريد أن تتصفّح؟</h2>
+        <div class="res-cats">${RES_CATS.map((c) => `<a class="res-cat rv" style="--c:${c.c}" href="${c.href || "#resources/" + c.id}"><span class="ico-badge">${ic(c.icon)}</span><span class="res-cat-t"><small dir="ltr" lang="en">${c.en}</small><b>${c.ar}</b><span>${c.sub}</span></span><span class="res-cat-n"><b>${arNum(catCount(c))}</b><small>بنداً</small></span>${ic("arrow")}</a>`).join("")}</div>
+        <h2 class="res-step" style="margin-top:2.6rem"><span>${ic("search")}</span>أو ابحث في كتب الموارد</h2>
+        <div class="filters"><input id="res-q" class="grow" type="search" placeholder="ابحث في ${arNum(total)} لعبة ونشاط ومشروع: اسم، مهارة، مكان…" aria-label="Search resources"><select id="res-age" aria-label="Age group"><option value="">كل الأعمار</option>${AGES.map((a) => `<option value="${a.id}">${esc(a.name)}</option>`).join("")}</select><button class="btn sm" id="res-random">${ic("dice")}Surprise me</button><span class="result-count" id="res-count"></span></div>
+        <div id="res-hits"></div><div id="res-shelf"></div>
+        <div class="callout" style="margin-top:2rem">${ic("shield")}<div>كتب الموارد الأصلية بالإنكليزية ومحفوظة الحقوق لمؤلفيها، لذلك لا ننقل نصّها هنا: الملخّصات من كتابتنا، والتفاصيل الكاملة في الكتاب عبر رابط الصفحة.</div></div>
       </div></section>`;
   }
   let resSec = "";
   function resourceDetail(key) {
     const r = RES.find((x) => x.key === key); if (!r) return notFound();
     const [i, c] = resLook(r); resSec = "";
-    return pageHead({ eyebrow: r.by || "LSA Leaders Portal", title: r.title, text: r.about, icon: i, accent: c, crumb: ["#resources", "مكتبة الموارد"], rtl: true }) +
+    return pageHead({ eyebrow: r.by || "LSA Leaders Portal", title: r.title, text: r.about, icon: i, accent: c, crumb: [RES_BACK(r), "الموارد"], rtl: true }) +
       `<section class="section" dir="rtl" lang="ar"><div class="wrap">
         <div class="actions" style="margin-bottom:1.2rem"><a class="btn sm" href="${esc(r.url)}" target="_blank" rel="noopener">${ic("book")}Open the PDF</a>${saveBtn("res:" + r.key, r.title, "#resource/" + r.key)}</div>
         <div class="seg res-secs" style="--c:${c}"><button data-ressec="" aria-pressed="true">الكل <small>${arNum(r.sections.reduce((a, s) => a + s.items.length, 0))}</small></button>${r.sections.map((s, n) => `<button data-ressec="${n + 1}" aria-pressed="false">${esc(s.title)} <small>${arNum(s.items.length)}</small></button>`).join("")}</div>
@@ -472,7 +492,7 @@
   // ---------- games ----------
   const gf = { cat: "", age: "", space: "", q: "" };
   function games() {
-    return pageHead({ eyebrow: "لعب بهدف", title: "الألعاب", text: `${arNum(GAMES.length)} لعبة في ${arNum(CATS.length)} فئات، ولكل لعبة تغيير يجعلها جديدة.`, icon: "dice", accent: "#7c5cff", rtl: true }) +
+    return pageHead({ eyebrow: "لعب بهدف", title: "الألعاب", crumb: ["#resources", "الموارد"], text: `${arNum(GAMES.length)} لعبة في ${arNum(CATS.length)} فئات، ولكل لعبة تغيير يجعلها جديدة.`, icon: "dice", accent: "#7c5cff", rtl: true }) +
       `<section class="section" dir="rtl" lang="ar"><div class="wrap">
       <div class="cats" role="group" aria-label="Categories">
         <button class="cat" style="--c:#14342a" data-cat="" aria-pressed="${!gf.cat}"><span class="ico-badge">${ic("dice")}</span><b>كل الألعاب</b><small>${arNum(GAMES.length)}</small></button>
@@ -536,7 +556,7 @@
     g.innerHTML = l.length ? l.map(songCard).join("") : `<div class="empty">${ic("search")}<p>لا شيء بهذا الاسم. جرّب كلمة أخرى.</p></div>`; }
   function songs() {
     const nb = SONGS.filter((s) => s.book).length, ne = SONGS.length - nb;
-    return pageHead({ eyebrow: "كتاب الصرخات", title: "الأناشيد والصرخات", text: `${arNum(nb)} صرخة وأنشودة من كتاب الصرخات، للحلقة والمخيم والسمر. ابحث بكلمة تتذكرها، أو دع الموقع يختار لك.`, icon: "music", accent: "#0e9aa7", rtl: true }) +
+    return pageHead({ eyebrow: "كتاب الصرخات", title: "الأناشيد والصرخات", crumb: ["#resources", "الموارد"], text: `${arNum(nb)} صرخة وأنشودة من كتاب الصرخات، للحلقة والمخيم والسمر. ابحث بكلمة تتذكرها، أو دع الموقع يختار لك.`, icon: "music", accent: "#0e9aa7", rtl: true }) +
       `<section class="section" dir="rtl" lang="ar"><div class="wrap">
         <div class="song-tools">
           <label class="song-search">${ic("search")}<input id="song-q" type="search" placeholder="ابحث: الضفادع، يا قائد، النار…" value="${esc(songQ)}" aria-label="ابحث في الصرخات"></label>
@@ -812,8 +832,8 @@
     if (timer.id) { clearInterval(timer.id); timer.id = null; }
     const views = { home, ages, books, greenbook, redbook, yellowbook, beaverbook, badgebook, games, songs, toolkit, guide, resources, saved: savedPage };
     const detail = { guide: guideDetail, age: ageDetail, session: sessionDetail, game: gameDetail, song: songDetail, tool: toolDetail, resource: resourceDetail };
-    main.innerHTML = views[page] && !(page === "guide" && arg) ? views[page]() : detail[page] ? detail[page](arg) : page === "lab" ? lab(arg, params) : page === "search" ? search(arg || "") : notFound();
-    const sect = { guide: "guide", age: "ages", session: "books", greenbook: "books", redbook: "books", yellowbook: "books", beaverbook: "books", badgebook: "books", game: "games", song: "songs", tool: "toolkit", resource: "resources" }[page] || page;
+    main.innerHTML = page === "resources" ? resources(arg) : views[page] && !(page === "guide" && arg) ? views[page]() : detail[page] ? detail[page](arg) : page === "lab" ? lab(arg, params) : page === "search" ? search(arg || "") : notFound();
+    const sect = { guide: "guide", age: "ages", session: "books", greenbook: "books", redbook: "books", yellowbook: "books", beaverbook: "books", badgebook: "books", game: "resources", song: "resources", games: "resources", songs: "resources", tool: "toolkit", resource: "resources" }[page] || page;
     document.querySelectorAll(".nav a").forEach((a) => a.classList.toggle("on", a.getAttribute("href").slice(1) === sect));
     document.getElementById("nav").classList.remove("open");
     document.getElementById("menu-btn").setAttribute("aria-expanded", "false");

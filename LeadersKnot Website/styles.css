@@ -775,7 +775,6 @@ html, body { overflow-x: clip; }
 
 /* full nav in the top bar from 1180px: the header uses the screen width, and items get compact as space shrinks */
 @media (min-width: 1180px) {
-  .top-in { width: min(1480px, 100% - 2rem); max-width: none; }
   .nav { gap: .05rem; }
 }
 @media (min-width: 1180px) and (max-width: 1560px) {
@@ -785,8 +784,26 @@ html, body { overflow-x: clip; }
   .search kbd { display: none; }
 }
 @media (min-width: 1180px) and (max-width: 1380px) {
-  .nav a:not(.nav-lab) svg { display: none; }
-  .nav a { padding: .45rem .55rem; }
   .search input { width: 40px; padding-right: 0; cursor: pointer; } .search input::placeholder { color: transparent; }
   .search input:focus { width: 170px; cursor: text; } .search input:focus::placeholder { color: #9aa49f; }
 }
+/* Resources hub */
+.res-step { display: flex; align-items: center; gap: .6rem; font-size: 1.3rem; margin: 0 0 1rem; }
+.res-step > span { width: 32px; height: 32px; border-radius: 50%; background: var(--pine); color: #fff; display: grid; place-items: center; font-size: 1rem; flex: none; }
+.res-step > span svg { width: 16px; height: 16px; }
+.res-cats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.res-cat { --c: var(--ember); display: flex; align-items: center; gap: 1rem; padding: 1.3rem 1.3rem; border-radius: 22px; text-decoration: none; color: var(--ink); background: var(--card); border: 1.5px solid var(--line); box-shadow: var(--sh); transition: transform .25s var(--ease), border-color .25s; position: relative; overflow: hidden; }
+.res-cat::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 6px; background: var(--c); }
+[dir="rtl"] .res-cat::before { inset: 0 0 0 auto; }
+.res-cat:hover { transform: translateY(-3px); border-color: var(--c); }
+.res-cat .ico-badge { width: 56px; height: 56px; border-radius: 16px; flex: none; }
+.res-cat .ico-badge svg { width: 28px; height: 28px; }
+.res-cat-t { flex: 1; min-width: 0; display: grid; gap: .15rem; }
+.res-cat-t small { color: var(--c); font-weight: 800; font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; filter: brightness(.8); }
+.res-cat-t b { font-size: 1.3rem; color: var(--pine); }
+.res-cat-t span { color: var(--muted); font-size: .92rem; line-height: 1.5; }
+.res-cat-n { display: grid; text-align: center; flex: none; } .res-cat-n b { font-size: 1.5rem; color: var(--pine); line-height: 1; } .res-cat-n small { color: var(--muted); font-size: .75rem; }
+.res-cat > svg { width: 20px; height: 20px; flex: none; color: var(--c); transform: scaleX(-1); }
+@media (max-width: 760px) { .res-cats { grid-template-columns: 1fr; } .res-cat { padding: 1.1rem; gap: .8rem; } .res-cat .ico-badge { width: 46px; height: 46px; } }
+/* wheel card spans the page like the rest of the home sections */
+.wheel-section .fun-row { max-width: none; }
