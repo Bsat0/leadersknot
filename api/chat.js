@@ -15,7 +15,7 @@ const crypto = require("crypto");
 // NEVER put the service_role / secret key here. Leave URL or key empty to turn the limit off.
 const SUPABASE_URL = "https://rzcmwywhdxybbaedqdfc.supabase.co";
 const SUPABASE_ANON_KEY = "sb_publishable_PFgOCQm3FQQwoMV_-otoeQ_1HSjLwZe";
-const USAGE_BUDGET = 200000;   // points per visitor per window
+const USAGE_BUDGET = 450000;   // points per visitor per window
 const WINDOW_MINUTES = 180;    // 3 hours
 const OUTPUT_WEIGHT = 5;       // an output token counts as 5 input tokens
 
