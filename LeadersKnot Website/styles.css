@@ -522,16 +522,16 @@ label.pop { animation: pop .45s cubic-bezier(.3,1.6,.5,1); }
   .search input:focus { width: 100%; }
   .menu-btn { flex: none; }
 }
-@media (max-width: 340px) { .brand > span:last-child { display: none; } }
+/* (old rule that hid the name on small phones removed) */
 html, body { overflow-x: clip; }
 /* the full nav needs ~1360px; below that use the menu button */
-@media (max-width: 1360px) {
+@media (max-width: 1520px) {
   .menu-btn { display: block; }
   .nav { display: none; position: absolute; top: 66px; left: 0; right: 0; flex-direction: column; background: var(--pine); padding: .5rem 1.25rem 1rem; box-shadow: 0 20px 30px rgba(0,0,0,.2); }
   .nav.open { display: flex; animation: drop .25s var(--ease); }
   .search { margin-left: auto; }
 }
-@media (min-width: 1361px) and (max-width: 1500px) { .nav a { padding: .48rem .55rem; font-size: .88rem; } .search input { width: 140px; } }
+@media (min-width: 1521px) and (max-width: 1600px) { .nav a { padding: .48rem .55rem; font-size: .88rem; } .search input { width: 140px; } }
 .brand > span:last-child { min-width: 0; overflow: hidden; }
 @media (max-width: 600px) { .brand { flex: 1 1 auto; } .search { flex: 0 1 120px; } }
 
@@ -671,7 +671,7 @@ html, body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) { .bm-spark, .brand-mark .bm-dot { animation: none; } }
 .brand small { white-space: nowrap; display: block; }
 .brand b { font-size: 1.22rem; }
-@media (min-width: 1361px) and (max-width: 1600px) { .brand small { display: none; } .search input { width: 120px; } .search input:focus { width: 170px; } .nav a { padding: .48rem .5rem; } }
+@media (min-width: 1521px) and (max-width: 1700px) { .brand small { display: none; } .search input { width: 120px; } .search input:focus { width: 170px; } .nav a { padding: .48rem .5rem; } }
 @media (max-width: 600px) { .bm-unit { display: none; } }
 
 /* ---------- The Leaders Knot logo: a reef knot of two ropes ---------- */
@@ -749,3 +749,28 @@ html, body { overflow-x: clip; }
 .yell-sheet.big .yell-chorus { color: #f28c38; }
 .yell-nav { display: flex; justify-content: space-between; gap: .8rem; flex-wrap: wrap; margin-top: 1.6rem; }
 @media (max-width: 600px) { .yell-sheet { padding: 2rem 1rem 1.2rem; } .yell-stanza p { font-size: 1.1rem; } }
+
+/* ---------- logo fit fix: the knot sits fully inside a tile that never shrinks ---------- */
+.brand-mark { flex: 0 0 40px !important; width: 40px !important; height: 40px !important; min-width: 40px; overflow: hidden; border-radius: 12px; }
+.brand-mark svg.knot { position: absolute; inset: 0; margin: auto; width: 36px !important; height: 36px !important; stroke-width: 3; transform: none; }
+.brand .knot .ra, .brand .knot .rb, .brand .knot .gap, .brand .knot .gap.a { transform: none !important; }
+.brand:hover .brand-mark { transform: rotate(-6deg) scale(1.05); }
+.brand > span:last-child { min-width: 0; }
+@media (max-width: 600px) { .brand-mark { flex-basis: 36px !important; width: 36px !important; height: 36px !important; min-width: 36px; } .brand-mark svg.knot { width: 32px !important; height: 32px !important; } }
+/* header: the name never shrinks; wide screens get a wider header so the full menu fits */
+.top-in .brand { flex: none !important; min-width: auto; }
+.top-in .brand b { overflow: visible; text-overflow: clip; }
+@media (min-width: 1521px) { .top-in { max-width: 1440px; } }
+/* small phones: keep the name, shrink the header search to an icon that opens when tapped */
+@media (max-width: 400px) {
+  .top-in .search { flex: 0 0 42px !important; width: 42px; transition: flex-basis .3s; }
+  .top-in .search input { width: 100% !important; padding-inline: 2.3rem 0 !important; }
+  .top-in .search input::placeholder { color: transparent; }
+  .top-in .search kbd, .top-in .search .kbd { display: none; }
+  .top-in:has(.search:focus-within) .search { flex-basis: 150px !important; }
+  .top-in:has(.search:focus-within) .brand > span:last-child { display: none; }
+  .brand small { display: none; }
+}
+/* home hero never wider than the screen */
+.hero-in > div { min-width: 0; }
+.hero-search { max-width: min(560px, 100%); }
