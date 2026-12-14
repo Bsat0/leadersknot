@@ -920,3 +920,17 @@ button.tm-col:hover i b { filter: brightness(1.15); }
 .tm-patrol li em { font-style: normal; font-weight: 800; font-size: .82rem; color: var(--pine-3); }
 .tm-empty { font-size: .9rem; margin: .2rem 0; }
 [dir="rtl"] .tm-table td:first-child { box-shadow: inset -4px 0 0 var(--c, transparent); }
+/* My team: units, admin */
+.tm-scope { display: flex; align-items: center; gap: .4rem; font-weight: 700; color: var(--muted); font-size: .88rem; }
+.tm-scope select { font: inherit; font-weight: 700; color: var(--pine); border: 1.5px solid var(--line); border-radius: 10px; padding: .4rem .6rem; background: var(--card); }
+.tm-patrol-edit { margin-bottom: 1rem; } .tm-patrol-edit summary { cursor: pointer; list-style: none; } .tm-patrol-edit summary::-webkit-details-marker { display: none; }
+.tm-patrol-edit form { margin-top: .8rem; } .tm-patrol-edit textarea { width: 100%; }
+.tm-admin-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.4rem; }
+.tm-admin-grid h4 { margin: 0 0 .4rem; color: var(--pine); } .tm-admin-grid p.muted { font-size: .88rem; }
+.tm-admin-grid input { width: 100%; }
+.tm-unit-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+.tm-unit-counts span { --c: var(--pine); display: flex; align-items: center; gap: .5rem; padding: .5rem .7rem; border-radius: 12px; background: color-mix(in srgb, var(--c) 9%, var(--card)); border-inline-start: 4px solid var(--c); font-size: .9rem; }
+.tm-unit-counts b { font-size: 1.2rem; color: var(--pine); }
+.tm-pending { color: #b54708; }
+.tm-table select { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: .3rem .4rem; background: var(--card); }
+@media (max-width: 960px) { .tm-admin-grid { grid-template-columns: 1fr; } }
