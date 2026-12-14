@@ -750,6 +750,7 @@
     { id: "girlscouts", name: "المرشدات", color: "#1f8a5a", book: "scouts" },
     { id: "pioneers", name: "الرائدات", color: "#b91111", book: "pioneers" },
     { id: "rovers", name: "الجوالة", color: "#8f1d1d", book: "rovers" },
+    { id: "leaders", name: "القادة", color: "#2b6350", book: "" }, // admins only: the group's leaders, split by unit
   ];
   const unitOf = (id) => TEAM_UNITS.find((u) => u.id === id);
   const unitName = (id) => (id === "group" ? "قيادة الفوج" : (unitOf(id) || {}).name || "");
@@ -786,7 +787,10 @@
   const singleUnit = () => (team.units.length === 1 ? team.units[0] : "");
   const todayISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
   const ageOf = (dob) => { if (!dob) return null; const b = new Date(dob), n = new Date(); let a = n.getFullYear() - b.getFullYear(); if (n.getMonth() < b.getMonth() || (n.getMonth() === b.getMonth() && n.getDate() < b.getDate())) a--; return a >= 0 && a < 120 ? a : null; };
-  const levelsFor = (unit) => { const u = unitOf(unit), p = u ? unitPath(u.book) : null; return p ? p.steps.map((s) => s[0]) : []; };
+  const LEADER_ROLES = ["قائد الفوج", "مساعد قائد الفوج", "قائد وحدة", "مساعد قائد وحدة", "قائد الإدارة", "مساعد قائد الإدارة"];
+  const SCOUT_UNITS = TEAM_UNITS.filter((u) => u.id !== "leaders");
+  const isLd = (unit) => unit === "leaders";
+  const levelsFor = (unit) => { if (isLd(unit)) return LEADER_ROLES; const u = unitOf(unit), p = u ? unitPath(u.book) : null; return p ? p.steps.map((s) => s[0]) : []; };
   const patrolsOf = (unit) => (team.patrols && Array.isArray(team.patrols[unit]) ? team.patrols[unit] : []);
   const fmtDate = (iso, short) => iso ? new Date(iso + "T12:00:00").toLocaleDateString("ar-LB-u-nu-latn", short ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" }) : "";
   const daysToBirthday = (dob) => { if (!dob) return null; const n = new Date(); n.setHours(0, 0, 0, 0); const b = new Date(dob + "T00:00:00"); let next = new Date(n.getFullYear(), b.getMonth(), b.getDate()); if (next < n) next = new Date(n.getFullYear() + 1, b.getMonth(), b.getDate()); return Math.round((next - n) / 864e5); };
@@ -814,7 +818,7 @@
       <form class="tm-auth panel" id="tm-auth" novalidate>
         <div class="seg tm-auth-tabs"><button type="button" data-auth="login" aria-pressed="${!su}">تسجيل الدخول</button><button type="button" data-auth="signup" aria-pressed="${su}">إنشاء حساب</button></div>
         ${su ? `<label class="field"><span>اسمك</span><input id="au-name" autocomplete="name" required dir="auto"></label>
-        <label class="field"><span>وحدتك</span><select id="au-unit" required><option value="">اختر…</option>${unitOpts("")}</select></label>` : ""}
+        <label class="field"><span>وحدتك</span><select id="au-unit" required><option value="">اختر…</option>${unitOpts("", SCOUT_UNITS)}</select></label>` : ""}
         <label class="field"><span>البريد الإلكتروني</span><input id="au-email" type="email" autocomplete="email" required dir="ltr"></label>
         <label class="field"><span>كلمة المرور${su ? " (٨ أحرف على الأقل)" : ""}</span><input id="au-pw" type="password" autocomplete="${su ? "new-password" : "current-password"}" required minlength="${su ? 8 : 1}" dir="ltr"></label>
         ${su ? `<label class="field"><span>رمز الفوج (من قائد الفوج)</span><input id="au-code" autocomplete="off" dir="ltr" placeholder="للدخول فوراً"></label>` : ""}
@@ -866,8 +870,8 @@
         <div class="panel span2"><div class="tm-ph"><h3>منحنى الحضور</h3>${singleUnit() ? `<button class="btn sm ghost" data-team-tab="attendance">${ic("check")}تسجيل الحضور</button>` : ""}</div>${chartAttendance()}</div>
         <div class="panel"><h3>الأعمار</h3>${chartAges(ms)}</div>
         ${multi ? `<div class="panel"><h3>حسب الوحدة</h3>${byUnit.map(([u, n]) => tbar(esc(u.name), n, Math.max(...byUnit.map((x) => x[1])), u.color)).join("")}</div>` : ""}
-        <div class="panel"><h3>حسب المرحلة</h3>${bars(countBy(ms, (m) => m.level ? (multi ? unitName(m.unit) + " · " : "") + m.level : "", "بلا مرحلة"))}</div>
-        <div class="panel"><h3>حسب الطليعة</h3>${bars(countBy(ms, (m) => m.patrol ? (multi ? unitName(m.unit) + " · " : "") + m.patrol : "", "بلا طليعة"), "var(--ember)")}</div>
+        <div class="panel"><h3>${isLd(singleUnit()) ? "حسب المنصب" : "حسب المرحلة"}</h3>${bars(countBy(ms, (m) => m.level ? (multi ? unitName(m.unit) + " · " : "") + m.level : "", "بلا مرحلة"))}</div>
+        <div class="panel"><h3>${isLd(singleUnit()) ? "حسب الوحدة" : "حسب الطليعة"}</h3>${bars(countBy(ms, (m) => m.patrol ? (multi ? unitName(m.unit) + " · " : "") + m.patrol : "", "بلا طليعة"), "var(--ember)")}</div>
         <div class="panel"><h3>حسب الجنس</h3>${bars(countBy(ms, (m) => m.gender, "غير محدد"), "#3b4a8f")}</div>
         <div class="panel"><h3>فصائل الدم</h3>${bars(countBy(ms, (m) => m.blood, "غير معروفة"), "#e5484d")}</div>
         <div class="panel"><h3>أعياد الميلاد القادمة</h3>${bdayList(bdays)}</div>
@@ -897,8 +901,8 @@
         ${f("تاريخ الميلاد", txt("dob", m.dob, "", "date"))}
         ${f("الوحدة", `<select id="tm-unit"${fixed ? " disabled" : ""}>${unitOpts(m.unit, fixed ? TEAM_UNITS.filter((u) => u.id === m.unit) : TEAM_UNITS)}</select>`)}
         ${f("الجنس", sel("gender", m.gender, ["ذكر", "أنثى"]))}
-        ${f("المرحلة الكشفية", sel("level", m.level, lv))}
-        ${f("الطليعة", `<select id="tm-patrol"><option value="">بلا طليعة</option>${pts.concat(m.patrol && !pts.includes(m.patrol) ? [m.patrol] : []).map((p) => `<option${p === m.patrol ? " selected" : ""}>${esc(p)}</option>`).join("")}</select>`)}
+        ${f(isLd(m.unit) ? "المنصب" : "المرحلة الكشفية", sel("level", m.level, lv))}
+        ${f(isLd(m.unit) ? "وحدة القائد" : "الطليعة", `<select id="tm-patrol"><option value="">${isLd(m.unit) ? "بلا وحدة" : "بلا طليعة"}</option>${pts.concat(m.patrol && !pts.includes(m.patrol) ? [m.patrol] : []).map((p) => `<option${p === m.patrol ? " selected" : ""}>${esc(p)}</option>`).join("")}</select>`)}
         ${f("هاتف الفرد", txt("phone", m.phone, "", "tel", "ltr"))}
         ${f("البريد الإلكتروني", txt("email", m.email, "", "email", "ltr"))}
         ${f("وليّ الأمر", sel("parent_type", m.parent_type, ["الأم", "الأب"]))}
@@ -932,7 +936,7 @@
       <div class="filters"><input id="tm-q" class="grow" type="search" placeholder="ابحث بالاسم، الطليعة، المرحلة، الوسام، الهاتف…" value="${esc(teamQ)}" aria-label="Search members">
         ${multi ? `<select id="tm-unit-f" aria-label="Unit"><option value="">كل الوحدات</option>${unitOpts(teamUnit, TEAM_UNITS.filter((u) => team.units.includes(u.id)))}</select>` : ""}
         <button class="btn sm" data-team="add">${ic("plus")}إضافة فرد</button><span class="result-count">${list.length} من ${team.members.length}</span></div>
-      ${list.length ? `<div class="tm-table"><table><thead><tr>${th("name", "الاسم")}${th("age", "العمر")}${multi ? th("unit", "الوحدة") : ""}${th("level", "المرحلة")}${th("patrol", "الطليعة")}${th("att", "الحضور")}<th>هاتف وليّ الأمر</th></tr></thead><tbody>
+      ${list.length ? `<div class="tm-table"><table><thead><tr>${th("name", "الاسم")}${th("age", "العمر")}${multi ? th("unit", "الوحدة") : ""}${th("level", isLd(singleUnit()) ? "المنصب" : "المرحلة")}${th("patrol", isLd(singleUnit()) ? "الوحدة" : "الطليعة")}${th("att", "الحضور")}<th>هاتف وليّ الأمر</th></tr></thead><tbody>
         ${list.map((m) => { const u = unitOf(m.unit), a = ageOf(m.dob), at = attOf(m); return `<tr data-team-open="${m.id}" class="${m.active === false ? "off" : ""}" style="--c:${u ? u.color : "var(--pine)"}" tabindex="0">
           <td><span class="tm-av">${esc((m.name || "?").trim().charAt(0))}</span><b dir="auto">${esc(m.name)}</b>${m.active === false ? ` <span class="tag gray">غير ناشط</span>` : ""}${m.health ? ` <span class="tm-flag" title="${esc(m.health)}">${ic("heart")}</span>` : ""}</td>
           <td>${a != null ? a : "–"}</td>${multi ? `<td>${u ? esc(u.name) : "–"}</td>` : ""}<td dir="auto">${esc(m.level || "–")}</td><td dir="auto">${esc(m.patrol || "–")}</td>
@@ -954,7 +958,7 @@
     const none = ms.filter((m) => !m.patrol).sort(byName);
     const avg = (list) => { const v = list.map(attOf).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
     const placed = ms.length - none.length;
-    return `<details class="panel tm-patrol-edit"${names.length ? "" : " open"}><summary><b>طلائع ${esc(unitName(unit))}:</b> ${names.map(esc).join("، ") || "لا طلائع بعد"} <span class="tm-link">تعديل</span></summary>
+    const html = `<details class="panel tm-patrol-edit"${names.length ? "" : " open"}><summary><b>${isLd(unit) ? "وحدات القادة" : "طلائع " + esc(unitName(unit))}:</b> ${names.map(esc).join("، ") || "لا طلائع بعد"} <span class="tm-link">تعديل</span></summary>
         <form id="tm-patrols-form"><label class="field"><span>اكتب كل طليعة في سطر</span><textarea id="tm-patrols" rows="4" dir="auto">${esc(names.join("\n"))}</textarea></label><button class="btn sm" type="submit">${ic("check")}حفظ الطلائع</button></form></details>
       <div class="tm-pat-bar">
         <label class="tm-psearch">${ic("search")}<input id="tm-psearch" type="search" placeholder="ابحث عن فرد بالاسم…" value="${esc(patQ)}" autocomplete="off" aria-label="ابحث عن فرد"></label>
@@ -972,7 +976,10 @@
           ${list.length ? `<ul>${list.sort(byName).map(patItem).join("")}</ul>` : `<p class="muted tm-empty">أفلت الأفراد هنا.</p>`}
         </div>`).join("")}</div>
       </div>`;
+    return isLd(unit) ? ldWords(html) : html;
   }
+  const LD_WORDS = [["كل الأفراد في طلائع. اسحب أي فرد إلى هنا لإخراجه من طليعته.", "كل القادة في وحدات. اسحب أي قائد إلى هنا لإخراجه من وحدته."], ["الجميع في طلائع", "الجميع في وحدات"], ["اكتب كل طليعة في سطر", "اكتب كل وحدة في سطر"], ["حفظ الطلائع", "حفظ الوحدات"], ["ابحث عن فرد بالاسم…", "ابحث عن قائد بالاسم…"], ["في طلائع", "في وحدات"], ["بانتظار طليعة", "بانتظار وحدة"], ["الجميع في طلائع", "الجميع في وحدات"], ["بلا طليعة", "بلا وحدة"], ["أفلت الأفراد هنا.", "أفلت القادة هنا."], ["وأفلته في طليعته", "وأفلته في وحدته"], ["لا أحد بهذا الاسم.", "لا قائد بهذا الاسم."]];
+  const ldWords = (html) => LD_WORDS.reduce((h, [a, b]) => h.split(a).join(b), html);
   function patFilter() { // filter the names in place, so typing never loses focus
     let shown = 0;
     document.querySelectorAll("#team-root [data-drag-id]").forEach((li) => { const ok = !patQ || li.dataset.q.includes(patQ); li.hidden = !ok; if (ok) shown++; });
@@ -1014,7 +1021,7 @@
       ${account.admin ? `<div class="panel span3" id="tm-admin"><h3>${ic("shield")}لوحة المدير</h3><p class="muted">جارٍ التحميل…</p></div>` : ""}
     </div>`;
   }
-  const ROLE_UNITS = [["", "بلا وحدة"], ...TEAM_UNITS.map((u) => [u.id, u.name]), ["group", "قيادة الفوج (كل الوحدات)"]];
+  const ROLE_UNITS = [["", "بلا وحدة"], ...SCOUT_UNITS.map((u) => [u.id, u.name]), ["group", "قيادة الفوج (كل الوحدات)"]];
   async function drawAdmin() {
     const box = document.getElementById("tm-admin"); if (!box) return;
     try {
@@ -1047,7 +1054,7 @@
     if (!account) return authScreen();
     if (!account.approved) return waitScreen();
     if (acctError && teamLoaded && !team.units.length) return waitScreen(acctError);
-    const tabs = [["dashboard", "target", "Dashboard"], ["members", "users", "Members"], ["patrols", "flag", "Patrols"], ["attendance", "check", "Attendance"], ["account", "shield", "Account"]];
+    const tabs = [["dashboard", "target", "Dashboard"], ["members", "users", "Members"], ["patrols", "flag", isLd(singleUnit()) ? "Units" : "Patrols"], ["attendance", "check", "Attendance"], ["account", "shield", "Account"]];
     const body = teamTab === "patrols" ? teamPatrols() : teamTab === "members" ? teamMembers() : teamTab === "attendance" ? teamAttendance() : teamTab === "account" ? teamAccount() : teamDashboard();
     return `<div class="tm-top"><div class="tm-hello"><span class="tm-av big">${esc((account.name || "?").trim().charAt(0))}</span><div><small>${account.all ? "أهلاً بعودتك" : esc(unitName(account.unit))}</small><b dir="auto">${esc(account.name)}</b></div></div>
         ${account.all ? `<label class="tm-scope"><span>الوحدة</span><select id="tm-scope"><option value="all"${teamScope === "all" ? " selected" : ""}>كل الوحدات</option>${unitOpts(teamScope)}</select></label>` : ""}
@@ -1118,7 +1125,7 @@
     const names = patrolsOf(unit);
     const dock = document.createElement("div");
     dock.className = "tm-dock"; dock.dir = "rtl";
-    dock.innerHTML = `<small>أفلت هنا</small><div>${names.map((p, i) => `<span data-drop-patrol="${esc(p)}" style="--c:${PATROL_COLORS[i % PATROL_COLORS.length]}"${p === from ? ' class="cur"' : ""}>${esc(p)}</span>`).join("")}<span data-drop-patrol="" style="--c:#9aa49f"${from ? "" : ' class="cur"'}>بلا طليعة</span></div>`;
+    dock.innerHTML = `<small>أفلت هنا</small><div>${names.map((p, i) => `<span data-drop-patrol="${esc(p)}" style="--c:${PATROL_COLORS[i % PATROL_COLORS.length]}"${p === from ? ' class="cur"' : ""}>${esc(p)}</span>`).join("")}<span data-drop-patrol="" style="--c:#9aa49f"${from ? "" : ' class="cur"'}>${isLd(unit) ? "بلا وحدة" : "بلا طليعة"}</span></div>`;
     document.body.appendChild(dock);
     return dock;
   }

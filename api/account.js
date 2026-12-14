@@ -24,9 +24,26 @@ const q = (text, params) => sql.query(text, params || []);
 const COOKIE = "lk_session";
 const SESSION_DAYS = 30;
 const MAX_FAILS = 8;
-const UNITS = ["beavers", "cubs", "boyscouts", "girlscouts", "pioneers", "rovers"];
+const UNITS = ["beavers", "cubs", "boyscouts", "girlscouts", "pioneers", "rovers", "leaders"];
+const LEADERS = "leaders"; // the group's leaders: only admins and group-level leaders see this list
+const SCOUT_UNITS = UNITS.filter((u) => u !== LEADERS);
+// leaders are split into these groups (stored in the record's "patrol" field)
+const LEADER_GROUPS = { beavers: "القنادس", cubs: "الزهرات والجراميز", boyscouts: "الكشافة", girlscouts: "المرشدات", pioneers: "الرائدات", rovers: "الجوالة", group: "قيادة الفوج", admin: "الإدارة" };
+const LEADER_ROLES = { UL: "قائد وحدة", AUL: "مساعد قائد وحدة", GL: "قائد الفوج", AGL: "مساعد قائد الفوج", AL: "قائد الإدارة", AAL: "مساعد قائد الإدارة" };
+// From the Saida 1 Scouts website (public): [role code, name, group]
+const LEADER_SEED = [
+  ["UL", "Majed Bernaoui", "beavers"], ["AUL", "Abed Mbadder", "beavers"],
+  ["UL", "Hala Azzam", "cubs"], ["AUL", "Yara Hasan", "cubs"], ["AUL", "Amir Ghassani", "cubs"], ["AUL", "Ahmad Abou Zeid", "cubs"], ["AUL", "Ahmad Wehbe", "cubs"],
+  ["UL", "Raed Bsat", "boyscouts"], ["AUL", "Wassim Zein", "boyscouts"], ["AUL", "Jad Issa", "boyscouts"],
+  ["UL", "Lana Hijazi", "girlscouts"], ["AUL", "Joelle Wazni", "girlscouts"], ["AUL", "Salma Merhi", "girlscouts"],
+  ["UL", "Lynn Hijazi", "pioneers"], ["AUL", "Ghida Makki", "pioneers"],
+  ["UL", "Ahmad Kayello", "rovers"], ["AUL", "Habib Sayyad", "rovers"], ["AUL", "Ahmad Antar", "rovers"],
+  ["GL", "Haneen Hijazi", "group"], ["AGL", "Ibrahim Antar", "group"],
+  ["AL", "Raseel Habash", "admin"], ["AAL", "Saad Bitar", "admin"], ["AAL", "Mohammad Aswad", "admin"],
+];
+const slug = (n) => String(n).toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const GROUP = "group"; // group-level leaders: see every unit
-const DEFAULT_PATROLS = { boyscouts: ["الأسد", "النمر", "الفهد", "الذئب"] };
+const DEFAULT_PATROLS = { boyscouts: ["الأسد", "النمر", "الفهد", "الذئب"], leaders: Object.values(LEADER_GROUPS) };
 
 let ready = null;
 function setup() {
@@ -52,6 +69,14 @@ function setup() {
     await q(`CREATE TABLE IF NOT EXISTS unit_patrols (unit TEXT PRIMARY KEY, patrols JSONB NOT NULL)`);
     await q(`CREATE TABLE IF NOT EXISTS roster (email TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT '')`);
     for (const [u, p] of Object.entries(DEFAULT_PATROLS)) await q(`INSERT INTO unit_patrols (unit, patrols) VALUES ($1, $2) ON CONFLICT (unit) DO NOTHING`, [u, JSON.stringify(p)]);
+    if (!(await q(`SELECT 1 FROM settings WHERE key = 'leaders_seeded'`)).length) {
+      for (const [r, name, g] of LEADER_SEED) {
+        const id = "ld-" + slug(name);
+        const data = { id, name, unit: LEADERS, level: LEADER_ROLES[r], patrol: LEADER_GROUPS[g], active: true };
+        await q(`INSERT INTO unit_members (id, unit, data, source) VALUES ($1, $2, $3, 'website') ON CONFLICT (id) DO NOTHING`, [id, LEADERS, JSON.stringify(data)]);
+      }
+      await q(`INSERT INTO settings (key, value) VALUES ('leaders_seeded', '1') ON CONFLICT (key) DO NOTHING`);
+    }
     // one-time move of members saved by the first (per-leader) version into the shared unit tables
     const done = await q(`SELECT 1 FROM settings WHERE key = 'migrated_v2'`);
     if (!done.length) {
@@ -107,9 +132,10 @@ const seesAll = (l) => !!l.is_admin || l.team_unit === GROUP;
 const pub = (l) => ({ name: l.name, email: l.email, unit: l.team_unit || "", role: l.role || "", approved: !!l.approved, admin: !!l.is_admin, all: seesAll(l), since: l.created_at });
 // Which units a request may touch: a unit leader only their own; group/admin any (or all with "all").
 function scope(me, wanted) {
-  if (seesAll(me)) return wanted === "all" || !wanted ? UNITS : isUnit(wanted) ? [wanted] : [];
-  return isUnit(me.team_unit) ? [me.team_unit] : [];
+  if (seesAll(me)) return wanted === "all" || !wanted ? SCOUT_UNITS : isUnit(wanted) ? [wanted] : [];
+  return SCOUT_UNITS.includes(me.team_unit) ? [me.team_unit] : [];
 }
+const editable = (me) => (seesAll(me) ? UNITS : scope(me, ""));
 const cleanPatrols = (p) => [...new Set((Array.isArray(p) ? p : []).map((x) => text(x, 40)).filter(Boolean))].slice(0, 20);
 
 // Members are stored as JSON; only these fields are kept.
@@ -160,7 +186,7 @@ module.exports = async function handler(req, res) {
       if (!validEmail(email)) return send(400, { error: "الرجاء إدخال بريد إلكتروني صحيح." });
       if (pw.length < 8) return send(400, { error: "كلمة المرور يجب أن تكون ٨ أحرف على الأقل." });
       if (pw.length > 200) return send(400, { error: "كلمة المرور طويلة جداً." });
-      if (!isUnit(unit)) unit = "";
+      if (!SCOUT_UNITS.includes(unit)) unit = "";
       const firstAccount = (await q(`SELECT count(*)::int AS n FROM leaders`))[0].n === 0;
       if (!unit && !firstAccount) return send(400, { error: "الرجاء اختيار وحدتك." });
       const f = (await q(`SELECT count, last_at FROM login_fails WHERE email = $1`, ["signup:" + email]))[0];
@@ -247,7 +273,7 @@ module.exports = async function handler(req, res) {
       }
       if (action === "admin-leader" && req.method === "POST") {
         const email = cleanEmail(body.email), unit = text(body.unit, 20);
-        if (unit && !isUnit(unit) && unit !== GROUP) return send(400, { error: "وحدة غير معروفة." });
+        if (unit && !SCOUT_UNITS.includes(unit) && unit !== GROUP) return send(400, { error: "وحدة غير معروفة." });
         const target = (await q(`SELECT id, is_admin FROM leaders WHERE email = $1`, [email]))[0];
         if (!target) return send(404, { error: "لا يوجد قائد بهذا البريد." });
         if (target.id === me.id && body.approved === false) return send(400, { error: "لا يمكنك إيقاف حسابك." });
@@ -286,6 +312,27 @@ module.exports = async function handler(req, res) {
             ON CONFLICT (id) DO UPDATE SET unit = EXCLUDED.unit, data = EXCLUDED.data, updated_at = now(), updated_by = EXCLUDED.updated_by`, [id, unit, JSON.stringify(data), me.id]);
           imported++; linked += (byMember[s.id] || []).length;
         }
+        const norm = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
+        const ROLE_OF = (role) => { const t = norm(role), a = /assistant/.test(t);
+          if (/group/.test(t)) return a ? LEADER_ROLES.AGL : LEADER_ROLES.GL;
+          if (/admin/.test(t)) return a ? LEADER_ROLES.AAL : LEADER_ROLES.AL;
+          return a ? LEADER_ROLES.AUL : LEADER_ROLES.UL; };
+        const GROUP_OF = (role) => { const t = norm(role); if (/admin/.test(t)) return LEADER_GROUPS.admin; const u = unitFromText(t); return LEADER_GROUPS[u === GROUP ? "group" : u] || ""; };
+        // spelling-tolerant name key: Sayyad = Sayad, Bernaoui = Bernawi, Mhmd = Mohammad
+        const skel = (w) => norm(w).replace(/^(mhmd|mohamad|muhammad|mohammed|mohamed)$/, "mohammad").replace(/[aeiouwy\s-]/g, "").replace(/(.)\1+/g, "$1");
+        const current = (await q(`SELECT id, data FROM unit_members WHERE unit = $1`, [LEADERS])).map((r) => r.data);
+        let leadersAdded = 0, leadersUpdated = 0;
+        for (const l of Array.isArray(leaders) ? leaders : []) {
+          const first = norm(l.first_name), last = norm(l.last_name), full = norm(l.full_name);
+          const match = current.find((c) => { const n = norm(c.name).split(" "); if (first && last && skel(n[0]) === skel(first) && skel(n[n.length - 1]) === skel(last)) return true; return (first && last && n[0] === first && n[n.length - 1] === last) || norm(c.name) === full || (full && n[0] === full.split(" ")[0] && n[n.length - 1] === full.split(" ").slice(-1)[0]); });
+          const info = { dob: isoDate(l.dob), phone: text(l.phone, 40), email: text(l.email, 160), gender: l.gender === "Male" ? "ذكر" : l.gender === "Female" ? "أنثى" : "", blood: text(l.blood_type, 5), nationality: text(l.nationality, 60), joined: isoDate(l.join_date), parent_phone: text(l.parent_phone, 40) };
+          let rec;
+          if (match) { rec = Object.assign({}, match); for (const [k, v] of Object.entries(info)) if (v && !rec[k]) rec[k] = v; leadersUpdated++; }
+          else { const name = [l.first_name, l.middle_name, l.last_name].filter(Boolean).join(" ").trim() || text(l.full_name, 160); if (!name) continue;
+            rec = Object.assign({ id: "ld-sb-" + String(l.id).slice(0, 40), name, unit: LEADERS, level: ROLE_OF(l.role), patrol: GROUP_OF(l.role), active: true }, info); current.push(rec); leadersAdded++; }
+          const m = cleanMember(rec);
+          await q(`INSERT INTO unit_members (id, unit, data, source, updated_at, updated_by) VALUES ($1, $2, $3, 'supabase', now(), $4) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`, [m.id, LEADERS, JSON.stringify(m), me.id]);
+        }
         let rostered = 0;
         for (const l of Array.isArray(leaders) ? leaders : []) {
           const unit = unitFromText(l.role) || unitFromText(l.unit_arabic) || "";
@@ -296,7 +343,7 @@ module.exports = async function handler(req, res) {
         }
         // leaders who already have an account but no unit yet get their roster unit
         await q(`UPDATE leaders l SET team_unit = r.unit, role = r.role FROM roster r WHERE r.email = l.email AND l.team_unit = '' AND r.unit <> ''`);
-        return send(200, { imported, skipped, badges: linked, roster: rostered });
+        return send(200, { imported, skipped, badges: linked, roster: rostered, leadersUpdated, leadersAdded });
       }
       return send(404, { error: "unknown action" });
     }
@@ -316,10 +363,10 @@ module.exports = async function handler(req, res) {
     if (action === "member" && req.method === "POST") {
       const m = cleanMember(body.member || {});
       if (!m.id || !m.name) return send(400, { error: "يجب إدخال اسم الفرد." });
-      if (!units.includes(m.unit)) m.unit = units.length === 1 ? units[0] : "";
+      if (!editable(me).includes(m.unit)) m.unit = units.length === 1 ? units[0] : "";
       if (!isUnit(m.unit)) return send(400, { error: "اختر وحدة الفرد." });
       const old = (await q(`SELECT unit FROM unit_members WHERE id = $1`, [m.id]))[0];
-      if (old && !scope(me, "all").includes(old.unit)) return send(403, { error: "هذا الفرد ليس في وحدتك." });
+      if (old && !editable(me).includes(old.unit)) return send(403, { error: "هذا الفرد ليس في وحدتك." });
       if (!old && (await q(`SELECT count(*)::int AS n FROM unit_members WHERE unit = $1`, [m.unit]))[0].n >= 1000) return send(400, { error: "وصلت الوحدة إلى الحد الأقصى." });
       await q(`INSERT INTO unit_members (id, unit, data, updated_at, updated_by) VALUES ($1, $2, $3, now(), $4) ON CONFLICT (id) DO UPDATE SET unit = EXCLUDED.unit, data = EXCLUDED.data, updated_at = now(), updated_by = EXCLUDED.updated_by`, [m.id, m.unit, JSON.stringify(m), me.id]);
       return send(200, { member: m });
@@ -328,7 +375,7 @@ module.exports = async function handler(req, res) {
       const id = text(body.id, 60);
       const old = (await q(`SELECT unit FROM unit_members WHERE id = $1`, [id]))[0];
       if (!old) return send(200, { ok: true });
-      if (!scope(me, "all").includes(old.unit)) return send(403, { error: "هذا الفرد ليس في وحدتك." });
+      if (!editable(me).includes(old.unit)) return send(403, { error: "هذا الفرد ليس في وحدتك." });
       await q(`DELETE FROM unit_members WHERE id = $1`, [id]);
       await q(`UPDATE unit_meetings SET present = present - $2::text WHERE unit = $1`, [old.unit, id]);
       return send(200, { ok: true });
