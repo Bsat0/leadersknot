@@ -241,8 +241,6 @@
       }
       if (!answer) answer = "لم أستطع الإجابة هذه المرة. حاول صياغة السؤال بطريقة أخرى.";
       bot.innerHTML = md(answer);
-      const shown = sources.slice(0, 5);
-      if (shown.length) bot.insertAdjacentHTML("beforeend", `<div class="srcs"><span>المصادر:</span>${shown.map((s) => `<a href="index.html${esc(s.href)}">${esc(s.title.length > 48 ? s.title.slice(0, 46) + "…" : s.title)}</a>`).join("")}</div>`);
       addActions(bot, answer);
       history.push({ role: "user", content: question }, { role: "assistant", content: answer });
     } catch (e) {
