@@ -419,7 +419,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     const siteChunks = buildChunks();
     index = new Index(siteChunks);
-    $("count").textContent = index.chunks.length.toLocaleString("ar-LB");
+    $("count").textContent = index.chunks.length.toLocaleString("en-US");
     // Add the group's own knowledge (chatbot/knowledge.md): every "## Heading" section becomes one searchable piece.
     fetch("/api/chat?knowledge=1").then((r) => (r.ok ? r.json() : null)).then((j) => {
       const text = (j && j.text) || ""; if (!text.trim()) return;
@@ -429,7 +429,7 @@
       }).filter(Boolean);
       if (!extra.length) return;
       index = new Index(siteChunks.concat(extra));
-      $("count").textContent = index.chunks.length.toLocaleString("ar-LB");
+      $("count").textContent = index.chunks.length.toLocaleString("en-US");
     }).catch(() => {});
     $("form").addEventListener("submit", (e) => { e.preventDefault(); const q = $("q").value.trim(); if (q && !$("send").disabled) ask(q); });
     $("q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("form").requestSubmit(); } });
