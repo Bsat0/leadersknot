@@ -243,11 +243,93 @@
       bot.innerHTML = md(answer);
       const shown = sources.slice(0, 5);
       if (shown.length) bot.insertAdjacentHTML("beforeend", `<div class="srcs"><span>المصادر:</span>${shown.map((s) => `<a href="index.html${esc(s.href)}">${esc(s.title.length > 48 ? s.title.slice(0, 46) + "…" : s.title)}</a>`).join("")}</div>`);
+      addActions(bot, answer);
       history.push({ role: "user", content: question }, { role: "assistant", content: answer });
     } catch (e) {
       bot.classList.add("err"); bot.innerHTML = `<p>${esc(e.message || "حدث خطأ.")}</p>`;
     }
     $("send").disabled = false; $("q").disabled = false; $("q").focus();
+  }
+
+  // ---------- share & export (buttons under each finished answer) ----------
+  const ICONS = {
+    copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>',
+    wa: '<svg viewBox="0 0 24 24"><path d="M3 21l1.6-4.6A8.5 8.5 0 1 1 8 19.6L3 21z"/><path d="M9 9.5c.3 2.2 2.3 4.3 4.6 4.8l1.2-1.2 1.7.8c-.2 1-1 1.7-2 1.7C11.5 15.6 8.4 12.5 8.4 9.5c0-1 .7-1.8 1.7-2l.8 1.7z"/></svg>',
+    word: '<svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M8 13l1.2 5 1.8-4 1.8 4L14 13"/></svg>',
+    pdf: '<svg viewBox="0 0 24 24"><path d="M6 9V3h12v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>',
+  };
+
+  // The answer as clean HTML: no copy buttons, links pointing at the live site.
+  function exportHtml(answer) {
+    const d = document.createElement("div"); d.innerHTML = md(answer);
+    d.querySelectorAll(".copy-table").forEach((b) => b.remove());
+    d.querySelectorAll("a[href]").forEach((a) => { a.href = new URL(a.getAttribute("href"), location.href).href; });
+    return d.innerHTML;
+  }
+  const titleOf = (answer) => ((answer.match(/^#{1,4}\s+(.+)$/m) || [])[1] || "Knot AI answer").replace(/\*\*/g, "").trim();
+
+  // Markdown → WhatsApp formatting: *bold*, plain links, table rows as lines.
+  function toWhatsApp(answer) {
+    const out = [];
+    for (const raw of answer.split("\n")) {
+      let l = raw.trimEnd();
+      if (/^\s*\|.*\|\s*$/.test(l)) {
+        const cells = l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+        if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
+        l = cells.filter(Boolean).join(" · ");
+      }
+      l = l.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\*\*(.+?)\*\*/g, "*$1*").replace(/^#{1,4}\s+(.*)/, "*$1*").replace(/^\s*[-•]\s+/, "• ");
+      out.push(l);
+    }
+    return out.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n\n— Knot AI · The Leaders Knot";
+  }
+
+  const PAGE_CSS = `body{font-family:Tajawal,Arial,sans-serif;color:#17231d;line-height:1.6;max-width:760px;margin:24px auto;padding:0 16px}
+    h1{font-size:20px;color:#14342a;margin:0 0 4px}.meta{color:#69756f;font-size:12px;margin:0 0 18px}
+    h4{color:#14342a;font-size:16px;margin:16px 0 6px}table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}
+    th,td{border:1px solid #c9d3ce;padding:6px 8px;text-align:start;vertical-align:top}th{background:#eef2f0;color:#14342a}
+    a{color:#2b6350}`;
+  const docFor = (answer) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(titleOf(answer))}</title><style>${PAGE_CSS}</style></head>` +
+    `<body dir="auto"><h1>${esc(titleOf(answer))}</h1><p class="meta">Knot AI · The Leaders Knot · ${new Date().toLocaleDateString("en-GB")}</p>${exportHtml(answer)}</body></html>`;
+  const fileName = (answer, ext) => titleOf(answer).replace(/[\\/:*?"<>|#]+/g, "").slice(0, 60).trim() + "." + ext;
+
+  function flash(btn, text) {
+    const span = btn.querySelector("span"), old = span.textContent;
+    span.textContent = text; btn.classList.add("done");
+    setTimeout(() => { span.textContent = old; btn.classList.remove("done"); }, 1800);
+  }
+
+  function addActions(bot, answer) {
+    const bar = document.createElement("div");
+    bar.className = "acts";
+    const mk = (key, label, fn) => {
+      const b = document.createElement("button"); b.type = "button"; b.innerHTML = ICONS[key] + `<span>${label}</span>`;
+      b.addEventListener("click", () => fn(b)); bar.appendChild(b);
+    };
+    mk("copy", "Copy", async (b) => {
+      try {
+        if (W.ClipboardItem && navigator.clipboard.write) {
+          await navigator.clipboard.write([new ClipboardItem({ "text/plain": new Blob([toWhatsApp(answer)], { type: "text/plain" }), "text/html": new Blob([exportHtml(answer)], { type: "text/html" }) })]);
+        } else await navigator.clipboard.writeText(toWhatsApp(answer));
+        flash(b, "Copied");
+      } catch (e) { flash(b, "Couldn't copy"); }
+    });
+    mk("wa", "WhatsApp", () => { W.open("https://wa.me/?text=" + encodeURIComponent(toWhatsApp(answer)), "_blank", "noopener"); });
+    mk("word", "Word", (b) => {
+      // An HTML document saved as .doc: Word, Google Docs and Pages all open it, tables included.
+      const blob = new Blob(["\ufeff" + docFor(answer).replace("<html>", '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word">')], { type: "application/msword" });
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileName(answer, "doc");
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      flash(b, "Downloaded");
+    });
+    mk("pdf", "PDF", (b) => {
+      // Opens the answer alone in a print view; choose "Save as PDF" there.
+      const w = W.open("", "_blank");
+      if (!w) { flash(b, "Allow pop-ups"); return; }
+      w.document.write(docFor(answer).replace("</body>", "<script>onload=()=>setTimeout(()=>print(),300)<\/script></body>"));
+      w.document.close();
+    });
+    bot.appendChild(bar);
   }
 
   function autosize() { const t = $("q"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; }
