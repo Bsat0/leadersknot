@@ -942,21 +942,42 @@
   const pickUnitNote = () => `<div class="empty-state">${ic("flag")}<p>اختر وحدة من القائمة في الأعلى لتسجيل الحضور أو تعديل الطلائع.</p></div>`;
 
   // ----- patrols -----
+  let patQ = ""; // Patrols page search
+  const patItem = (m) => { const a = ageOf(m.dob), at = attOf(m), q = [m.name, m.level, m.patrol].join(" ").toLowerCase();
+    return `<li data-drag-id="${m.id}" data-q="${esc(q)}"${patQ && !q.includes(patQ) ? " hidden" : ""}><button data-team-open="${m.id}"><span class="tm-av">${esc((m.name || "?").trim().charAt(0))}</span><span class="tm-pm"><b dir="auto">${esc(m.name)}</b><small dir="auto">${[a != null ? a + " سنة" : "", m.level].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</small></span>${at != null ? `<em>${at}%</em>` : ""}</button></li>`; };
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name));
   function teamPatrols() {
     const unit = singleUnit(); if (!unit) return pickUnitNote();
     const ms = activeMembers(), names = patrolsOf(unit);
     const groups = names.map((p, i) => [p, ms.filter((m) => m.patrol === p), PATROL_COLORS[i % PATROL_COLORS.length]]);
     [...new Set(ms.map((m) => m.patrol).filter((p) => p && !names.includes(p)))].forEach((p) => groups.push([p, ms.filter((m) => m.patrol === p), "#69756f"]));
-    const none = ms.filter((m) => !m.patrol);
-    groups.push(["بلا طليعة", none, "#9aa49f", ""]);
+    const none = ms.filter((m) => !m.patrol).sort(byName);
     const avg = (list) => { const v = list.map(attOf).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+    const placed = ms.length - none.length;
     return `<details class="panel tm-patrol-edit"${names.length ? "" : " open"}><summary><b>طلائع ${esc(unitName(unit))}:</b> ${names.map(esc).join("، ") || "لا طلائع بعد"} <span class="tm-link">تعديل</span></summary>
         <form id="tm-patrols-form"><label class="field"><span>اكتب كل طليعة في سطر</span><textarea id="tm-patrols" rows="4" dir="auto">${esc(names.join("\n"))}</textarea></label><button class="btn sm" type="submit">${ic("check")}حفظ الطلائع</button></form></details>
-      <p class="muted tm-dnd-hint">${ic("hand")}اسحب أي فرد وأفلته في طليعته، أو على الشريط الذي يظهر أسفل الشاشة. على الهاتف: اضغط مطوّلاً على الاسم حتى يرتفع، ثم اسحب.</p>
-      <div class="tm-patrols">${groups.map(([p, list, c, val]) => `<div class="tm-patrol" style="--c:${c}" data-drop-patrol="${esc(val === undefined ? p : val)}">
-        <div class="tm-patrol-top"><span class="tm-patrol-ic">${ic("flag")}</span><div><b dir="auto">${esc(p)}</b><small>${list.length} أفراد${avg(list) != null ? " · حضور " + avg(list) + "%" : ""}</small></div></div>
-        ${list.length ? `<ul>${list.sort((a, b) => String(a.name).localeCompare(String(b.name))).map((m) => { const a = ageOf(m.dob), at = attOf(m); return `<li data-drag-id="${m.id}"><button data-team-open="${m.id}"><span class="tm-av">${esc((m.name || "?").trim().charAt(0))}</span><span class="tm-pm"><b dir="auto">${esc(m.name)}</b><small dir="auto">${[a != null ? a + " سنة" : "", m.level].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</small></span>${at != null ? `<em>${at}%</em>` : ""}</button></li>`; }).join("")}</ul>` : `<p class="muted tm-empty">${val === "" ? "كل الأفراد في طلائع." : "أفلت الأفراد هنا."}</p>`}
-      </div>`).join("")}</div>`;
+      <div class="tm-pat-bar">
+        <label class="tm-psearch">${ic("search")}<input id="tm-psearch" type="search" placeholder="ابحث عن فرد بالاسم…" value="${esc(patQ)}" autocomplete="off" aria-label="ابحث عن فرد"></label>
+        <div class="tm-pat-progress" title="${placed} من ${ms.length} في طلائع"><span><b>${placed}</b> / ${ms.length} في طلائع</span><i><b style="width:${ms.length ? placed / ms.length * 100 : 0}%"></b></i></div>
+      </div>
+      <p class="muted tm-dnd-hint">${ic("hand")}اسحب الاسم وأفلته في طليعته، أو على الشريط الذي يظهر أسفل الشاشة. على الهاتف: اضغط مطوّلاً على الاسم حتى يرتفع، ثم اسحب.</p>
+      <p class="muted tm-pnone" id="tm-pnone" hidden>لا أحد بهذا الاسم.</p>
+      <div class="tm-pat-layout">
+        <aside class="tm-patrol tm-unassigned" style="--c:#9aa49f" data-drop-patrol="">
+          <div class="tm-patrol-top"><span class="tm-patrol-ic">${ic("users")}</span><div><b>بلا طليعة</b><small>${none.length ? none.length + " بانتظار طليعة" : "الجميع في طلائع 🎉"}</small></div></div>
+          ${none.length ? `<ul class="tm-un-list">${none.map(patItem).join("")}</ul>` : `<p class="muted tm-empty">كل الأفراد في طلائع. اسحب أي فرد إلى هنا لإخراجه من طليعته.</p>`}
+        </aside>
+        <div class="tm-patrols">${groups.map(([p, list, c]) => `<div class="tm-patrol" style="--c:${c}" data-drop-patrol="${esc(p)}">
+          <div class="tm-patrol-top"><span class="tm-patrol-ic">${ic("flag")}</span><div><b dir="auto">${esc(p)}</b><small>${list.length} أفراد${avg(list) != null ? " · حضور " + avg(list) + "%" : ""}</small></div></div>
+          ${list.length ? `<ul>${list.sort(byName).map(patItem).join("")}</ul>` : `<p class="muted tm-empty">أفلت الأفراد هنا.</p>`}
+        </div>`).join("")}</div>
+      </div>`;
+  }
+  function patFilter() { // filter the names in place, so typing never loses focus
+    let shown = 0;
+    document.querySelectorAll("#team-root [data-drag-id]").forEach((li) => { const ok = !patQ || li.dataset.q.includes(patQ); li.hidden = !ok; if (ok) shown++; });
+    document.querySelectorAll("#team-root .tm-patrol").forEach((c) => c.classList.toggle("tm-pmatch", !!patQ && !!c.querySelector("[data-drag-id]:not([hidden])")));
+    const n = document.getElementById("tm-pnone"); if (n) n.hidden = !patQ || shown > 0;
   }
 
   // ----- attendance -----
@@ -1011,12 +1032,12 @@
             <button class="btn sm" type="submit">${ic("up")}استيراد الآن</button><p class="muted" id="sb-out" aria-live="polite"></p></form>
         </div>
         <h4 style="margin-top:1.4rem">القادة على الموقع (${a.leaders.length})${pending.length ? ` · <span class="tm-pending">${pending.length} بانتظار الموافقة</span>` : ""}</h4>
-        <div class="tm-table"><table><thead><tr><th>الاسم</th><th>البريد الإلكتروني</th><th>الوحدة</th><th>الحالة</th><th>مدير</th><th>آخر دخول</th><th></th></tr></thead><tbody>${a.leaders.map((l) => `<tr data-leader="${esc(l.email)}">
-          <td dir="auto"><b>${esc(l.name)}</b>${l.is_admin ? ` <span class="tag gray">مدير</span>` : ""}${l.role ? `<br><small class="muted" dir="ltr">${esc(l.role)}</small>` : ""}</td><td dir="ltr">${esc(l.email)}</td>
-          <td><select class="lu">${ROLE_UNITS.map(([v, t]) => `<option value="${v}"${v === (l.unit || "") ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></td>
-          <td><label class="tm-check" style="margin:0"><input type="checkbox" class="la"${l.approved ? " checked" : ""}${l.is_admin ? " disabled" : ""}> ${l.approved ? "مفعّل" : "بانتظار الموافقة"}</label></td>
-          <td><label class="tm-check" style="margin:0" title="يرى كل الوحدات ولوحة المدير"><input type="checkbox" class="lad"${l.is_admin ? " checked" : ""}${l.email === account.email ? " disabled" : ""}> مدير</label></td>
-          <td>${l.last_login ? fmtDate(String(l.last_login).slice(0, 10)) : "–"}</td><td><button class="btn sm" data-team="save-leader">حفظ</button></td></tr>`).join("")}</tbody></table></div>`;
+        <div class="tm-table tm-leaders"><table><thead><tr><th>الاسم</th><th>البريد الإلكتروني</th><th>الوحدة</th><th>الحالة</th><th>مدير</th><th>آخر دخول</th><th></th></tr></thead><tbody>${a.leaders.map((l) => `<tr data-leader="${esc(l.email)}">
+          <td dir="auto" data-l="الاسم"><b>${esc(l.name)}</b>${l.is_admin ? ` <span class="tag gray">مدير</span>` : ""}${l.role ? `<br><small class="muted" dir="ltr">${esc(l.role)}</small>` : ""}</td><td dir="ltr" data-l="البريد">${esc(l.email)}</td>
+          <td data-l="الوحدة"><select class="lu">${ROLE_UNITS.map(([v, t]) => `<option value="${v}"${v === (l.unit || "") ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></td>
+          <td data-l="الحالة"><label class="tm-check" style="margin:0"><input type="checkbox" class="la"${l.approved ? " checked" : ""}${l.is_admin ? " disabled" : ""}> ${l.approved ? "مفعّل" : "بانتظار الموافقة"}</label></td>
+          <td data-l="الصلاحية"><label class="tm-check" style="margin:0" title="يرى كل الوحدات ولوحة المدير"><input type="checkbox" class="lad"${l.is_admin ? " checked" : ""}${l.email === account.email ? " disabled" : ""}> مدير (كل الوحدات)</label></td>
+          <td data-l="آخر دخول">${l.last_login ? fmtDate(String(l.last_login).slice(0, 10)) : "–"}</td><td><button class="btn sm" data-team="save-leader">حفظ</button></td></tr>`).join("")}</tbody></table></div>`;
     } catch (e) { box.innerHTML = `<h3>المدير</h3><p class="muted">${esc(e.message)}</p>`; }
   }
 
@@ -1041,7 +1062,7 @@
     return pageHead({ eyebrow: "حسابات القادة", title: "فريقي", text: "أفراد وحدتك في مكان واحد: الملفات، المراحل، الطلائع، أعياد الميلاد والحضور، يعمل عليها كل قادة الوحدة معاً.", icon: "team", accent: "#2b6350", rtl: true }) +
       `<section class="section"><div class="wrap" id="team-root" dir="rtl" lang="ar">${teamBody()}</div></section>`;
   }
-  const teamRedraw = () => { const r = document.getElementById("team-root"); if (!r) return; r.innerHTML = teamBody(); if (account && account.approved && teamTab === "account") drawAdmin(); };
+  const teamRedraw = () => { const r = document.getElementById("team-root"); if (!r) return; r.innerHTML = teamBody(); if (account && account.approved && teamTab === "account") drawAdmin(); if (teamTab === "patrols" && patQ) patFilter(); };
   const download = (name, txt, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
   const importData = (d) => sync(async () => { const r = await api("import", "POST", { members: d.members, meetings: d.meetings || [], unit: singleUnit() }); await loadTeam(); toast(`أُضيف ${r.members} أفراد و${r.meetings} اجتماعات`); });
   const afterLogout = () => { account = null; teamLoaded = false; team = { units: [], members: [], meetings: [], patrols: {} }; teamTab = "dashboard"; teamScope = "all"; };
@@ -1243,6 +1264,8 @@
       });
     }
   });
+  document.addEventListener("input", (e) => { if (e.target.id === "tm-psearch") { patQ = e.target.value.trim().toLowerCase(); patFilter(); } });
+  document.addEventListener("keydown", (e) => { if (e.target.id === "tm-psearch" && e.key === "Escape") { e.target.value = ""; patQ = ""; patFilter(); } });
   document.addEventListener("input", (e) => { if (e.target.id === "tm-q") { teamQ = e.target.value; const pos = e.target.selectionStart; teamRedraw(); const q = document.getElementById("tm-q"); if (q) { q.focus(); q.setSelectionRange(pos, pos); } } });
 
   function savedPage() {

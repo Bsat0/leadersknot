@@ -959,3 +959,37 @@ body.tm-drag-on, body.tm-drag-on * { cursor: grabbing !important; }
 @keyframes tm-dock-in { from { opacity: 0; transform: translate(-50%, 20px); } }
 body.tm-drag-on .chat-fab, body.tm-drag-on .trail-pill, body.tm-drag-on .to-top, body.tm-drag-on #toast { visibility: hidden; }
 .tm-dock { z-index: 2147483000; } .tm-ghost { z-index: 2147483001; }
+/* My team: Patrols page layout */
+.tm-pat-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.2rem; margin: 0 0 .7rem; }
+.tm-psearch { flex: 1 1 280px; display: flex; align-items: center; gap: .5rem; background: var(--card); border: 1.5px solid var(--line); border-radius: 14px; padding: 0 .9rem; transition: border-color .15s, box-shadow .15s; }
+.tm-psearch:focus-within { border-color: var(--pine-3, #2b6350); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pine-3, #2b6350) 18%, transparent); }
+.tm-psearch svg { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.tm-psearch input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 1rem; padding: .8rem 0; outline: none; color: inherit; }
+.tm-pat-progress { flex: 0 1 240px; display: grid; gap: .35rem; font-size: .88rem; color: var(--muted); }
+.tm-pat-progress b { color: var(--pine); }
+.tm-pat-progress i { display: block; height: 8px; border-radius: 99px; background: color-mix(in srgb, var(--pine) 10%, transparent); overflow: hidden; }
+.tm-pat-progress i b { display: block; height: 100%; border-radius: inherit; background: var(--pine-3, #2b6350); transition: width .4s; }
+.tm-pnone { margin: 0 0 .8rem; }
+.tm-pat-layout { display: grid; grid-template-columns: minmax(260px, 320px) minmax(0, 1fr); gap: 1rem; align-items: start; }
+.tm-pat-layout .tm-patrols { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+.tm-unassigned { position: sticky; top: 86px; display: flex; flex-direction: column; max-height: calc(100vh - 110px); background: color-mix(in srgb, #9aa49f 7%, var(--card)); }
+.tm-un-list { overflow-y: auto; overscroll-behavior: contain; margin-inline: -.3rem; padding-inline: .3rem; }
+.tm-patrol.tm-pmatch { box-shadow: 0 0 0 2px var(--c); }
+[data-drag-id][hidden] { display: none !important; }
+@media (max-width: 860px) {
+  .tm-pat-layout { grid-template-columns: 1fr; }
+  .tm-unassigned { position: static; max-height: none; }
+  .tm-un-list { max-height: 46vh; }
+  .tm-pat-layout .tm-patrols { grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+}
+/* admin: leaders as cards on phones */
+@media (max-width: 760px) {
+  .tm-leaders table, .tm-leaders tbody, .tm-leaders tr, .tm-leaders td { display: block; width: 100%; }
+  .tm-leaders thead { display: none; }
+  .tm-leaders tr { border: 1px solid var(--line); border-radius: 14px; padding: .7rem .9rem; margin-bottom: .7rem; background: var(--card); }
+  .tm-leaders td, .tm-leaders td:nth-child(n) { display: flex !important; align-items: center; justify-content: space-between; gap: .8rem; padding: .35rem 0 !important; border: 0 !important; text-align: start; }
+  .tm-leaders td::before { content: attr(data-l); font-size: .8rem; font-weight: 700; color: var(--muted); flex: none; }
+  .tm-leaders td:last-child::before { content: none; }
+  .tm-leaders td:last-child .btn { width: 100%; justify-content: center; }
+  .tm-leaders td select { max-width: 60%; }
+}
