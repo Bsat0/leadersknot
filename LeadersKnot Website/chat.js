@@ -264,6 +264,13 @@
     d.querySelectorAll("a[href]").forEach((a) => { a.href = new URL(a.getAttribute("href"), location.href).href; });
     return d.innerHTML;
   }
+  // Export body without the heading that already became the document title.
+  function bodyHtml(answer) {
+    const d = document.createElement("div"); d.innerHTML = exportHtml(answer);
+    const h = d.querySelector("h4"); if (h && h.textContent.trim() === titleOf(answer)) h.remove();
+    d.querySelectorAll("p, li, h4, th, td").forEach((x) => x.setAttribute("dir", "auto")); // Arabic lines align right, English left
+    return d.innerHTML;
+  }
   const titleOf = (answer) => ((answer.match(/^#{1,4}\s+(.+)$/m) || [])[1] || "Knot AI answer").replace(/\*\*/g, "").trim();
 
   // Markdown → WhatsApp formatting: *bold*, plain links, table rows as lines.
@@ -288,8 +295,55 @@
     th,td{border:1px solid #c9d3ce;padding:6px 8px;text-align:start;vertical-align:top}th{background:#eef2f0;color:#14342a}
     a{color:#2b6350}`;
   const docFor = (answer) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(titleOf(answer))}</title><style>${PAGE_CSS}</style></head>` +
-    `<body dir="auto"><h1>${esc(titleOf(answer))}</h1><p class="meta">Knot AI · The Leaders Knot · ${new Date().toLocaleDateString("en-GB")}</p>${exportHtml(answer)}</body></html>`;
+    `<body dir="auto"><h1>${esc(titleOf(answer))}</h1><p class="meta">Knot AI · The Leaders Knot · ${new Date().toLocaleDateString("en-GB")}</p>${bodyHtml(answer)}</body></html>`;
   const fileName = (answer, ext) => titleOf(answer).replace(/[\\/:*?"<>|#]+/g, "").slice(0, 60).trim() + "." + ext;
+
+  // The site logo (reef knot) + name, shown at the top of downloaded PDFs.
+  const PDF_HEADER = `<div class="pdf-head"><span class="pdf-mark"><svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-width="3.2"><path stroke="#f28c38" d="M2 10H17a5 5 0 0 1 0 10H2"/><path stroke="#f6efe0" d="M30 13H15a5 5 0 0 0 0 10H30"/><path stroke="#14342a" stroke-width="6.5" d="M14.5 20H8"/><path stroke="#f28c38" d="M14.5 20H8"/></svg></span>` +
+    `<span class="pdf-brand"><b>The Leaders <em>Knot</em></b><small>Saida One Group</small></span></div>`;
+  const PDF_CSS = `body{margin:0;background:#fff}
+    .pdf-page{width:700px;padding:4px 0;margin:0;background:#fff;color:#17231d;font-family:Tajawal,Arial,sans-serif;font-size:14px;line-height:1.7}
+    .pdf-head{display:flex;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:18px;border-bottom:2px solid #14342a}
+    .pdf-mark{width:46px;height:46px;border-radius:13px;background:#14342a;display:flex;align-items:center;justify-content:center;border:2px solid #b8763f;box-sizing:border-box}
+    .pdf-brand b{display:block;font-family:"Bricolage Grotesque",Tajawal,sans-serif;font-size:20px;color:#14342a;line-height:1.1}
+    .pdf-brand b em{font-style:normal;color:#f28c38}
+    .pdf-brand small{color:#69756f;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+    h1{font-size:22px;font-weight:800;color:#14342a;margin:0 0 2px}.pdf-meta{color:#69756f;font-size:12px;margin:0 0 16px}
+    h4{font-size:16px;color:#14342a;margin:14px 0 6px}p{margin:0 0 8px}b{color:#14342a}
+    ul,ol{margin:4px 0 10px;padding-inline-start:22px}a{color:#2b6350;text-decoration:none;font-weight:700}
+    table{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0 12px}
+    th,td{border:1px solid #c9d3ce;padding:6px 8px;text-align:start;vertical-align:top}th{background:#eef2f0;color:#14342a}`;
+
+  // Renders the answer in a hidden left-to-right frame (so the right-to-left site can't shift it and Arabic keeps
+  // its spacing), turns it into an A4 PDF with html2pdf (hosted in vendor/), and downloads it.
+  async function makePdf(answer) {
+    const lib = new URL("vendor/html2pdf.bundle.min.js", location.href).href;
+    const page = PDF_HEADER + `<h1 dir="auto">${esc(titleOf(answer))}</h1><p class="pdf-meta">Knot AI · ${new Date().toLocaleDateString("en-GB")}</p>` + bodyHtml(answer);
+    const f = document.createElement("iframe");
+    f.setAttribute("aria-hidden", "true"); f.tabIndex = -1;
+    f.style.cssText = "position:fixed;left:-10000px;top:0;width:718px;height:1100px;border:0;visibility:hidden";
+    f.srcdoc = `<!DOCTYPE html><html dir="ltr"><head><meta charset="utf-8">` +
+      `<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">` +
+      `<style>${PDF_CSS}</style><script src="${lib}"><\/script></head><body><div class="pdf-page" id="page">${page}</div></body></html>`;
+    const loaded = new Promise((res) => { f.onload = res; });
+    document.body.appendChild(f);
+    try {
+      await loaded;
+      const fw = f.contentWindow;
+      if (!fw.html2pdf) throw new Error("pdf library didn't load");
+      try { await fw.document.fonts.ready; } catch (e) {}
+      // Options are rebuilt inside the frame: the library checks for arrays from its own window.
+      const blob = await fw.html2pdf().set(fw.JSON.parse(JSON.stringify({
+        margin: [10, 10, 12, 10],
+        image: { type: "jpeg", quality: 0.95 },
+        html2canvas: { scale: 2, backgroundColor: "#ffffff", foreignObjectRendering: true },
+        jsPDF: { unit: "mm", format: "a4", orientation: "portrait" },
+        pagebreak: { mode: ["css", "legacy"], avoid: ["tr", "h4", ".pdf-head"] },
+      }))).from(fw.document.getElementById("page")).outputPdf("blob");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fileName(answer, "pdf");
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } finally { f.remove(); }
+  }
 
   function flash(btn, text) {
     const span = btn.querySelector("span"), old = span.textContent;
@@ -320,12 +374,11 @@
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       flash(b, "Downloaded");
     });
-    mk("pdf", "PDF", (b) => {
-      // Opens the answer alone in a print view; choose "Save as PDF" there.
-      const w = W.open("", "_blank");
-      if (!w) { flash(b, "Allow pop-ups"); return; }
-      w.document.write(docFor(answer).replace("</body>", "<script>onload=()=>setTimeout(()=>print(),300)<\/script></body>"));
-      w.document.close();
+    mk("pdf", "PDF", async (b) => {
+      const span = b.querySelector("span"); span.textContent = "Preparing…"; b.disabled = true;
+      try { await makePdf(answer); span.textContent = "PDF"; flash(b, "Downloaded"); }
+      catch (e) { console.error("PDF failed:", e); span.textContent = "PDF"; flash(b, "Couldn't make PDF"); }
+      b.disabled = false;
     });
     bot.appendChild(bar);
   }
