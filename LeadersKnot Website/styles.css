@@ -904,3 +904,19 @@ button.tm-col:hover i b { filter: brightness(1.15); }
 .tm-import { align-items: center; margin-bottom: 1rem; } .tm-import > div { flex: 1; }
 @media (max-width: 960px) { .tm-auth-wrap, .tm-att-grid { grid-template-columns: 1fr; } .tm-grid .span2 { grid-column: 1 / -1; } .tm-top .seg { margin-inline-start: 0; order: 3; width: 100%; } }
 @media (max-width: 620px) { .tm-table td:nth-child(4), .tm-table th:nth-child(4), .tm-table td:nth-child(5), .tm-table th:nth-child(5), .tm-table td:nth-child(7), .tm-table th:nth-child(7) { display: none; } .tm-cols { height: 150px; } .tm-import { flex-wrap: wrap; } }
+/* My team: patrols */
+.tm-patrol-head { display: flex; justify-content: space-between; align-items: center; gap: .8rem; flex-wrap: wrap; margin-bottom: 1rem; } .tm-patrol-head p { margin: 0; }
+.tm-link { font: inherit; font-weight: 700; color: var(--pine-3); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; }
+.tm-patrols { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1rem; align-items: start; }
+.tm-patrol { --c: var(--pine); background: var(--card); border: 1px solid var(--line); border-top: 5px solid var(--c); border-radius: 20px; padding: 1rem; box-shadow: var(--sh); }
+.tm-patrol-top { display: flex; align-items: center; gap: .7rem; margin-bottom: .7rem; }
+.tm-patrol-ic { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: color-mix(in srgb, var(--c) 15%, #fff); color: var(--c); flex: none; } .tm-patrol-ic svg { width: 22px; height: 22px; }
+.tm-patrol-top b { display: block; font-size: 1.2rem; color: var(--pine); } .tm-patrol-top small { color: var(--muted); }
+.tm-patrol ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.tm-patrol li button { width: 100%; display: flex; align-items: center; gap: .6rem; font: inherit; color: var(--ink); text-align: start; background: color-mix(in srgb, var(--c) 5%, var(--card)); border: 1px solid transparent; border-radius: 12px; padding: .45rem .6rem; cursor: pointer; transition: border-color .2s; }
+.tm-patrol li button:hover { border-color: var(--c); }
+.tm-patrol .tm-av { width: 32px; height: 32px; font-size: .9rem; background: color-mix(in srgb, var(--c) 20%, #fff); }
+.tm-pm { flex: 1; min-width: 0; display: grid; } .tm-pm b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tm-pm small { color: var(--muted); font-size: .78rem; }
+.tm-patrol li em { font-style: normal; font-weight: 800; font-size: .82rem; color: var(--pine-3); }
+.tm-empty { font-size: .9rem; margin: .2rem 0; }
+[dir="rtl"] .tm-table td:first-child { box-shadow: inset -4px 0 0 var(--c, transparent); }

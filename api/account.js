@@ -31,6 +31,7 @@ function setup() {
       is_admin BOOLEAN NOT NULL DEFAULT FALSE,
       created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
       last_login TIMESTAMPTZ)`);
+    await q(`ALTER TABLE leaders ADD COLUMN IF NOT EXISTS patrols JSONB NOT NULL DEFAULT '["الأسد","النمر","الفهد","الذئب"]'`);
     await q(`CREATE TABLE IF NOT EXISTS sessions (
       token_hash TEXT PRIMARY KEY,
       leader_id BIGINT NOT NULL REFERENCES leaders(id) ON DELETE CASCADE,
@@ -86,10 +87,11 @@ async function startSession(res, leaderId) {
 async function currentLeader(req) {
   const token = cookies(req)[COOKIE];
   if (!token) return null;
-  const rows = await q(`SELECT l.id, l.email, l.name, l.unit, l.is_admin, l.created_at FROM sessions s JOIN leaders l ON l.id = s.leader_id WHERE s.token_hash = $1 AND s.expires_at > now()`, [sha(token)]);
+  const rows = await q(`SELECT l.id, l.email, l.name, l.unit, l.patrols, l.is_admin, l.created_at FROM sessions s JOIN leaders l ON l.id = s.leader_id WHERE s.token_hash = $1 AND s.expires_at > now()`, [sha(token)]);
   return rows[0] || null;
 }
-const pub = (l) => ({ name: l.name, email: l.email, unit: l.unit, admin: !!l.is_admin, since: l.created_at });
+const pub = (l) => ({ name: l.name, email: l.email, unit: l.unit, patrols: Array.isArray(l.patrols) ? l.patrols : [], admin: !!l.is_admin, since: l.created_at });
+const cleanPatrols = (p) => [...new Set((Array.isArray(p) ? p : []).map((x) => text(x, 40)).filter(Boolean))].slice(0, 20);
 
 // Members are stored as JSON; only these fields are kept.
 const MEMBER_FIELDS = { name: 120, dob: 10, unit: 20, level: 80, patrol: 80, joined: 10, parent: 120, phone: 40, badges: 600, health: 600, notes: 2000 };
@@ -105,7 +107,7 @@ const cleanPresent = (p) => (Array.isArray(p) ? p.map((x) => text(x, 40)).filter
 module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   const send = (code, body) => res.status(code).json(body);
-  if (!sql) return send(503, { error: "no_database", message: "The accounts database isn't connected yet." });
+  if (!sql) return send(503, { error: "no_database", message: "قاعدة بيانات الحسابات غير متصلة بعد." });
 
   const action = String((req.query && req.query.action) || "");
   let body = req.body;
@@ -119,26 +121,26 @@ module.exports = async function handler(req, res) {
     // ----- public: sign up, log in, log out, who am I -----
     if (action === "signup" && req.method === "POST") {
       const email = cleanEmail(body.email), name = text(body.name, 80), unit = text(body.unit, 20), pw = String(body.password || "");
-      if (!name) return send(400, { error: "Please enter your name." });
-      if (!validEmail(email)) return send(400, { error: "Please enter a valid email." });
-      if (pw.length < 8) return send(400, { error: "The password needs at least 8 characters." });
-      if (pw.length > 200) return send(400, { error: "That password is too long." });
+      if (!name) return send(400, { error: "الرجاء إدخال اسمك." });
+      if (!validEmail(email)) return send(400, { error: "الرجاء إدخال بريد إلكتروني صحيح." });
+      if (pw.length < 8) return send(400, { error: "كلمة المرور يجب أن تكون ٨ أحرف على الأقل." });
+      if (pw.length > 200) return send(400, { error: "كلمة المرور طويلة جداً." });
       const exists = await q(`SELECT 1 FROM leaders WHERE email = $1`, [email]);
-      if (exists.length) return send(409, { error: "An account with this email already exists. Log in instead." });
+      if (exists.length) return send(409, { error: "يوجد حساب بهذا البريد الإلكتروني. سجّل الدخول بدلاً من ذلك." });
       const first = (await q(`SELECT count(*)::int AS n FROM leaders`))[0].n === 0; // the very first account becomes the admin
-      const rows = await q(`INSERT INTO leaders (email, name, unit, password_hash, is_admin) VALUES ($1, $2, $3, $4, $5) RETURNING id, email, name, unit, is_admin, created_at`, [email, name, unit, await hashPassword(pw), first]);
+      const rows = await q(`INSERT INTO leaders (email, name, unit, password_hash, is_admin) VALUES ($1, $2, $3, $4, $5) RETURNING id, email, name, unit, patrols, is_admin, created_at`, [email, name, unit, await hashPassword(pw), first]);
       await startSession(res, rows[0].id);
       return send(200, { leader: pub(rows[0]) });
     }
     if (action === "login" && req.method === "POST") {
       const email = cleanEmail(body.email), pw = String(body.password || "");
       const f = (await q(`SELECT count, last_at FROM login_fails WHERE email = $1`, [email]))[0];
-      if (f && f.count >= MAX_FAILS && Date.now() - new Date(f.last_at).getTime() < 15 * 60e3) return send(429, { error: "Too many wrong tries. Wait 15 minutes and try again." });
-      const l = (await q(`SELECT id, email, name, unit, is_admin, created_at, password_hash FROM leaders WHERE email = $1`, [email]))[0];
+      if (f && f.count >= MAX_FAILS && Date.now() - new Date(f.last_at).getTime() < 15 * 60e3) return send(429, { error: "محاولات خاطئة كثيرة. انتظر ١٥ دقيقة وحاول مجدداً." });
+      const l = (await q(`SELECT id, email, name, unit, patrols, is_admin, created_at, password_hash FROM leaders WHERE email = $1`, [email]))[0];
       const ok = l ? await checkPassword(pw, l.password_hash) : (await hashPassword(pw), false); // same work either way
       if (!ok) {
         await q(`INSERT INTO login_fails (email, count, last_at) VALUES ($1, 1, now()) ON CONFLICT (email) DO UPDATE SET count = CASE WHEN login_fails.last_at < now() - interval '15 minutes' THEN 1 ELSE login_fails.count + 1 END, last_at = now()`, [email]);
-        return send(401, { error: "Wrong email or password." });
+        return send(401, { error: "البريد الإلكتروني أو كلمة المرور غير صحيحة." });
       }
       await q(`DELETE FROM login_fails WHERE email = $1`, [email]);
       await q(`DELETE FROM sessions WHERE expires_at < now()`);
@@ -164,9 +166,9 @@ module.exports = async function handler(req, res) {
     }
     if (action === "member" && req.method === "POST") {
       const m = cleanMember(body.member || {});
-      if (!m.id || !m.name) return send(400, { error: "A member needs a name." });
+      if (!m.id || !m.name) return send(400, { error: "يجب إدخال اسم الفرد." });
       const count = (await q(`SELECT count(*)::int AS n FROM members WHERE leader_id = $1`, [me.id]))[0].n;
-      if (count >= 500) return send(400, { error: "You've reached 500 members." });
+      if (count >= 500) return send(400, { error: "وصلت إلى الحد الأقصى: ٥٠٠ فرد." });
       await q(`INSERT INTO members (id, leader_id, data, updated_at) VALUES ($1, $2, $3, now()) ON CONFLICT (leader_id, id) DO UPDATE SET data = EXCLUDED.data, updated_at = now()`, [m.id, me.id, JSON.stringify(m)]);
       return send(200, { member: m });
     }
@@ -178,7 +180,7 @@ module.exports = async function handler(req, res) {
     }
     if (action === "meeting" && req.method === "POST") {
       const date = isoDate(body.date);
-      if (!date) return send(400, { error: "Pick a meeting date." });
+      if (!date) return send(400, { error: "اختر تاريخ الاجتماع." });
       await q(`INSERT INTO meetings (leader_id, date, present) VALUES ($1, $2, $3) ON CONFLICT (leader_id, date) DO UPDATE SET present = EXCLUDED.present`, [me.id, date, JSON.stringify(cleanPresent(body.present))]);
       return send(200, { ok: true });
     }
@@ -195,16 +197,16 @@ module.exports = async function handler(req, res) {
       return send(200, { members: members.length, meetings: meetings.length });
     }
     if (action === "profile" && req.method === "POST") {
-      const name = text(body.name, 80), unit = text(body.unit, 20);
-      if (!name) return send(400, { error: "Please enter your name." });
-      await q(`UPDATE leaders SET name = $2, unit = $3 WHERE id = $1`, [me.id, name, unit]);
-      return send(200, { leader: pub(Object.assign({}, me, { name, unit })) });
+      const name = text(body.name, 80), unit = text(body.unit, 20), patrols = Array.isArray(body.patrols) ? cleanPatrols(body.patrols) : me.patrols;
+      if (!name) return send(400, { error: "الرجاء إدخال اسمك." });
+      await q(`UPDATE leaders SET name = $2, unit = $3, patrols = $4 WHERE id = $1`, [me.id, name, unit, JSON.stringify(patrols)]);
+      return send(200, { leader: pub(Object.assign({}, me, { name, unit, patrols })) });
     }
     if (action === "password" && req.method === "POST") {
       const l = (await q(`SELECT password_hash FROM leaders WHERE id = $1`, [me.id]))[0];
-      if (!(await checkPassword(String(body.current || ""), l.password_hash))) return send(400, { error: "Your current password is wrong." });
+      if (!(await checkPassword(String(body.current || ""), l.password_hash))) return send(400, { error: "كلمة المرور الحالية غير صحيحة." });
       const pw = String(body.password || "");
-      if (pw.length < 8 || pw.length > 200) return send(400, { error: "The new password needs at least 8 characters." });
+      if (pw.length < 8 || pw.length > 200) return send(400, { error: "كلمة المرور الجديدة يجب أن تكون ٨ أحرف على الأقل." });
       await q(`UPDATE leaders SET password_hash = $2 WHERE id = $1`, [me.id, await hashPassword(pw)]);
       await q(`DELETE FROM sessions WHERE leader_id = $1`, [me.id]); // sign out everywhere else
       await startSession(res, me.id);
@@ -212,7 +214,7 @@ module.exports = async function handler(req, res) {
     }
     if (action === "delete-account" && req.method === "POST") {
       const l = (await q(`SELECT password_hash FROM leaders WHERE id = $1`, [me.id]))[0];
-      if (!(await checkPassword(String(body.password || ""), l.password_hash))) return send(400, { error: "Wrong password." });
+      if (!(await checkPassword(String(body.password || ""), l.password_hash))) return send(400, { error: "كلمة المرور غير صحيحة." });
       await q(`DELETE FROM leaders WHERE id = $1`, [me.id]); // members, meetings and sessions go with it
       setSession(res, "", 0);
       return send(200, { ok: true });
@@ -220,7 +222,7 @@ module.exports = async function handler(req, res) {
 
     // ----- admin: which leaders have joined (no scout details) -----
     if (action === "admin" && req.method === "GET") {
-      if (!me.is_admin) return send(403, { error: "Admins only." });
+      if (!me.is_admin) return send(403, { error: "للمدير فقط." });
       const rows = await q(`SELECT l.name, l.email, l.unit, l.created_at, l.last_login, l.is_admin, (SELECT count(*)::int FROM members m WHERE m.leader_id = l.id) AS members FROM leaders l ORDER BY l.created_at`);
       return send(200, { leaders: rows });
     }
@@ -228,7 +230,7 @@ module.exports = async function handler(req, res) {
     return send(404, { error: "unknown action" });
   } catch (e) {
     console.error(e);
-    return send(500, { error: "Something went wrong on the server. Try again." });
+    return send(500, { error: "حدث خطأ في الخادم. حاول مجدداً." });
   }
 };
 
