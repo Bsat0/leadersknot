@@ -948,13 +948,14 @@
     const groups = names.map((p, i) => [p, ms.filter((m) => m.patrol === p), PATROL_COLORS[i % PATROL_COLORS.length]]);
     [...new Set(ms.map((m) => m.patrol).filter((p) => p && !names.includes(p)))].forEach((p) => groups.push([p, ms.filter((m) => m.patrol === p), "#69756f"]));
     const none = ms.filter((m) => !m.patrol);
-    if (none.length) groups.push(["بلا طليعة", none, "#9aa49f"]);
+    groups.push(["بلا طليعة", none, "#9aa49f", ""]);
     const avg = (list) => { const v = list.map(attOf).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
     return `<details class="panel tm-patrol-edit"${names.length ? "" : " open"}><summary><b>طلائع ${esc(unitName(unit))}:</b> ${names.map(esc).join("، ") || "لا طلائع بعد"} <span class="tm-link">تعديل</span></summary>
         <form id="tm-patrols-form"><label class="field"><span>اكتب كل طليعة في سطر</span><textarea id="tm-patrols" rows="4" dir="auto">${esc(names.join("\n"))}</textarea></label><button class="btn sm" type="submit">${ic("check")}حفظ الطلائع</button></form></details>
-      <div class="tm-patrols">${groups.map(([p, list, c]) => `<div class="tm-patrol" style="--c:${c}">
+      <p class="muted tm-dnd-hint">${ic("hand")}اسحب أي فرد وأفلته في طليعته. على الهاتف: اضغط مطوّلاً على الاسم ثم اسحب.</p>
+      <div class="tm-patrols">${groups.map(([p, list, c, val]) => `<div class="tm-patrol" style="--c:${c}" data-drop-patrol="${esc(val === undefined ? p : val)}">
         <div class="tm-patrol-top"><span class="tm-patrol-ic">${ic("flag")}</span><div><b dir="auto">${esc(p)}</b><small>${list.length} أفراد${avg(list) != null ? " · حضور " + avg(list) + "%" : ""}</small></div></div>
-        ${list.length ? `<ul>${list.sort((a, b) => String(a.name).localeCompare(String(b.name))).map((m) => { const a = ageOf(m.dob), at = attOf(m); return `<li><button data-team-open="${m.id}"><span class="tm-av">${esc((m.name || "?").trim().charAt(0))}</span><span class="tm-pm"><b dir="auto">${esc(m.name)}</b><small dir="auto">${[a != null ? a + " سنة" : "", m.level].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</small></span>${at != null ? `<em>${at}%</em>` : ""}</button></li>`; }).join("")}</ul>` : `<p class="muted tm-empty">لا أفراد في هذه الطليعة بعد.</p>`}
+        ${list.length ? `<ul>${list.sort((a, b) => String(a.name).localeCompare(String(b.name))).map((m) => { const a = ageOf(m.dob), at = attOf(m); return `<li data-drag-id="${m.id}"><button data-team-open="${m.id}"><span class="tm-av">${esc((m.name || "?").trim().charAt(0))}</span><span class="tm-pm"><b dir="auto">${esc(m.name)}</b><small dir="auto">${[a != null ? a + " سنة" : "", m.level].filter(Boolean).map(esc).join(" · ") || "&nbsp;"}</small></span>${at != null ? `<em>${at}%</em>` : ""}</button></li>`; }).join("")}</ul>` : `<p class="muted tm-empty">${val === "" ? "كل الأفراد في طلائع." : "أفلت الأفراد هنا."}</p>`}
       </div>`).join("")}</div>`;
   }
 
@@ -1085,6 +1086,62 @@
     }
     else if (a === "code-off") { if (confirm("إيقاف رمز الفوج؟ كل حساب جديد سينتظر موافقتك.")) sync(() => api("admin-code", "POST", { code: "" }), "أُوقف الرمز"); }
   });
+  // ----- drag members between patrols -----
+  let drag = null;
+  const dropAt = (x, y) => { const el = document.elementFromPoint(x, y); return el && el.closest("[data-drop-patrol]"); };
+  function dragStart(d, x, y) {
+    const r = d.li.getBoundingClientRect();
+    d.ghost = d.li.cloneNode(true); d.ghost.className = "tm-ghost";
+    Object.assign(d.ghost.style, { width: r.width + "px", left: r.left + "px", top: r.top + "px" });
+    d.dx = x - r.left; d.dy = y - r.top; document.body.appendChild(d.ghost);
+    d.li.classList.add("tm-dragging"); document.body.classList.add("tm-drag-on"); d.on = true;
+    if (navigator.vibrate && d.touch) navigator.vibrate(15);
+  }
+  function dragMove(x, y) {
+    if (!drag || !drag.on) return;
+    drag.ghost.style.left = x - drag.dx + "px"; drag.ghost.style.top = y - drag.dy + "px";
+    const t = dropAt(x, y);
+    document.querySelectorAll(".tm-patrol.drop").forEach((p) => { if (p !== t) p.classList.remove("drop"); });
+    if (t) t.classList.add("drop");
+    if (y < 70) window.scrollBy(0, -12); else if (y > innerHeight - 70) window.scrollBy(0, 12);
+  }
+  function dragEnd(x, y) {
+    const d = drag; drag = null; if (!d) return; clearTimeout(d.timer);
+    if (!d.on) return;
+    d.ghost.remove(); d.li.classList.remove("tm-dragging"); document.body.classList.remove("tm-drag-on");
+    document.querySelectorAll(".tm-patrol.drop").forEach((p) => p.classList.remove("drop"));
+    d.justDragged = true; setTimeout(() => { d.justDragged = false; }, 0);
+    lastDrag = Date.now();
+    const t = x == null ? null : dropAt(x, y); if (!t) return;
+    const m = team.members.find((z) => z.id === d.id), to = t.dataset.dropPatrol;
+    if (!m || (m.patrol || "") === to) return;
+    m.patrol = to;
+    sync(() => api("member", "POST", { member: m }), to ? `نُقل ${m.name} إلى ${to}` : `أُخرج ${m.name} من الطليعة`);
+  }
+  let lastDrag = 0;
+  document.addEventListener("pointerdown", (e) => {
+    const li = e.target.closest && e.target.closest("[data-drag-id]");
+    if (!li || e.button > 0 || teamBusy) return;
+    const d = drag = { li, id: li.dataset.dragId, x: e.clientX, y: e.clientY, touch: e.pointerType !== "mouse", on: false };
+    if (d.touch) d.timer = setTimeout(() => { if (drag === d) dragStart(d, d.x, d.y); }, 380);
+  });
+  document.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    if (!drag.on) {
+      const far = Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 6;
+      if (!far) return;
+      if (drag.touch) { clearTimeout(drag.timer); drag = null; return; } // moved before the long press: it's a scroll
+      dragStart(drag, e.clientX, e.clientY);
+    }
+    drag.x = e.clientX; drag.y = e.clientY; dragMove(e.clientX, e.clientY);
+  });
+  document.addEventListener("pointerup", (e) => dragEnd(e.clientX, e.clientY));
+  document.addEventListener("pointercancel", () => { if (drag && drag.on) dragEnd(null, null); else if (drag) { clearTimeout(drag.timer); drag = null; } });
+  document.addEventListener("touchmove", (e) => { if (drag && drag.on) { e.preventDefault(); dragMove(e.touches[0].clientX, e.touches[0].clientY); } }, { passive: false });
+  document.addEventListener("contextmenu", (e) => { if (drag && e.target.closest && e.target.closest("[data-drag-id]")) e.preventDefault(); });
+  document.addEventListener("click", (e) => { if (Date.now() - lastDrag < 250 && e.target.closest && e.target.closest("[data-drag-id]")) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+  document.addEventListener("dragstart", (e) => { if (e.target.closest && e.target.closest("[data-drag-id]")) e.preventDefault(); });
+
   document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches && e.target.matches("tr[data-team-open]")) e.target.click(); });
   document.addEventListener("submit", (e) => {
     const id = e.target.id;

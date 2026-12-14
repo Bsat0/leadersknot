@@ -934,3 +934,15 @@ button.tm-col:hover i b { filter: brightness(1.15); }
 .tm-pending { color: #b54708; }
 .tm-table select { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: .3rem .4rem; background: var(--card); }
 @media (max-width: 960px) { .tm-admin-grid { grid-template-columns: 1fr; } }
+/* My team: drag members between patrols */
+.tm-dnd-hint { display: flex; align-items: center; gap: .45rem; font-size: .9rem; margin: 0 0 .8rem; }
+.tm-dnd-hint svg { width: 18px; height: 18px; }
+[data-drag-id] { cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+[data-drag-id] button { cursor: inherit; }
+.tm-dragging { opacity: .35; }
+.tm-ghost { position: fixed; z-index: 1000; list-style: none; pointer-events: none; background: var(--card, #fff); border-radius: 12px; box-shadow: 0 14px 34px rgba(0,0,0,.22); transform: rotate(-2deg) scale(1.03); }
+.tm-ghost button { width: 100%; }
+body.tm-drag-on, body.tm-drag-on * { cursor: grabbing !important; }
+.tm-patrol { transition: box-shadow .15s, transform .15s; }
+.tm-patrol.drop { box-shadow: 0 0 0 3px var(--c), 0 12px 28px rgba(0,0,0,.12); transform: translateY(-2px); }
+.tm-patrol .tm-empty { min-height: 3rem; display: grid; place-items: center; border: 2px dashed color-mix(in srgb, var(--c) 35%, transparent); border-radius: 12px; }
