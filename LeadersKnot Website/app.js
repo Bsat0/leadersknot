@@ -79,16 +79,58 @@
 
   // ---------- home ----------
   const sparkCards = () => `<div dir="rtl" lang="ar"><small>المهمة</small><b>${esc(pick(IDEAS.missions))}</b></div><div dir="rtl" lang="ar"><small>المكان</small><b>${esc(pick(IDEAS.settings))}</b></div><div dir="rtl" lang="ar"><small>المفاجأة</small><b>${esc(pick(IDEAS.twists))}</b></div><div dir="rtl" lang="ar"><small>الجائزة</small><b>${esc(pick(IDEAS.rewards))}</b></div>`;
+  // ----- home hero: meeting roller (real items from the site, picked at random) -----
+  const rpick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+  function rollerCards() {
+    const g = rpick(GAMES), so = rpick(SONGS), se = SESSIONS.length ? rpick(SESSIONS) : null, c = CAT[g.type] || CATS[0];
+    const card = (href, color, icon, kind, title, sub, i) => `<a class="roll-card" href="${href}" style="--c:${color};--i:${i}"><span class="roll-kind">${ic(icon)}${kind}</span><b dir="rtl" lang="ar">${esc(title)}</b><small dir="auto">${esc(sub || "")}</small></a>`;
+    return [card("#game/" + g.id, c.c, c.icon, "Game", g.title, c.name, 0),
+      card("#song/" + so.id, "#da6bff", so.book ? "mic" : "music", so.book ? "Yell" : "Song", so.title, so.book ? "صرخة" : so.type, 1),
+      se ? card("#session/" + se.id, "#26a44f", "book", "Session", se.title, "الجلسة " + arNum(se.num), 2) : ""].join("");
+  }
+  const HERO_WORDS = ["meeting", "game night", "campfire", "rainy day", "hike", "camp", "big game"];
+  let heroWordTimer = null;
+  function heroStart() {
+    clearInterval(heroWordTimer);
+    if (!document.getElementById("hero-word") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    let i = 0;
+    heroWordTimer = setInterval(() => {
+      const el = document.getElementById("hero-word"); if (!el) { clearInterval(heroWordTimer); return; }
+      el.classList.add("out");
+      setTimeout(() => { i = (i + 1) % HERO_WORDS.length; el.textContent = HERO_WORDS[i]; el.classList.remove("out"); }, 280);
+    }, 2400);
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("#hero-roll"); if (!b) return;
+    const box = document.getElementById("roller-cards"); if (!box) return;
+    box.classList.remove("rolling"); void box.offsetWidth; box.classList.add("rolling");
+    setTimeout(() => { box.classList.remove("rolling"); box.innerHTML = rollerCards(); }, 300);
+    const sv = b.querySelector("svg"); if (sv && sv.animate) sv.animate([{ transform: "rotate(0)" }, { transform: "rotate(360deg)" }], { duration: 550, easing: "ease-out" });
+  });
+  document.addEventListener("pointermove", (e) => { // gentle tilt of the roller toward the mouse
+    const r = document.getElementById("roller"); if (!r || e.pointerType !== "mouse") return;
+    const b = r.getBoundingClientRect(), x = (e.clientX - (b.left + b.width / 2)) / innerWidth, y = (e.clientY - (b.top + b.height / 2)) / innerHeight;
+    r.style.setProperty("--rx", (-y * 6).toFixed(2) + "deg"); r.style.setProperty("--ry", (x * 8).toFixed(2) + "deg");
+  });
+
   function home() {
     const day = Math.floor(Date.now() / 864e5);
     const orbit = [["#books", "book", "#26a44f", "Green Book", `${SESSIONS.length} sessions`, "8%", "4%", "0s"], ["#redbook", "book", "#b91111", "Red Book", "Pioneers 16–18", "30%", "48%", "1.2s"], ["#games", "dice", "#7c5cff", "Games", `${GAMES.length} with twists`, "58%", "8%", "2.1s"], ["chat.html", "spark", "#f28c38", "Knot AI", "AI idea lab", "80%", "44%", ".6s"], ["#guide", "shield", "#e47534", "Leader's Guide", "ceremonies & rules", "2%", "56%", "1.6s"]];
-    return `<section class="hero"><div class="wrap hero-in"><div>
+    const dots = Array.from({ length: 18 }, (_, i) => { const a = AGES[i % AGES.length]; return `<i style="--x:${(i * 53) % 100}%;--y:${(i * 37) % 100}%;--s:${6 + (i * 7) % 12}px;--d:${(i * 0.7) % 6}s;--t:${9 + (i % 5) * 2}s;background:${a.color}"></i>`; }).join("");
+    return `<section class="hero hero2"><div class="hero-dots" aria-hidden="true">${dots}</div>
+      <svg class="hero-rope" viewBox="0 0 1440 560" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M-40 470 C 180 380, 330 520, 520 430 S 760 250, 860 330 C 930 390, 1010 380, 1000 300 C 990 230, 900 230, 905 300 C 910 370, 1040 400, 1120 330 S 1300 160, 1500 210"/></svg>
+      <div class="wrap hero-in"><div>
       <span class="eyebrow">${ic("compass")}Saida 1 · The Leaders Knot</span>
-      <h1>Ready for the next meeting? <em>Now you are.</em></h1>
-      <p class="lead">Games, songs, every LSA book from Beavers to Rovers, badges, age-group guides and an Idea Lab that plans your meeting for you.</p>
+      <h1>Ready for the next<br><span class="hero-word" id="hero-word">meeting</span>?<em>Now you are.</em></h1>
+      <p class="lead">Games, songs, every LSA book from Beavers to Rovers, badges, age-group guides and Knot AI to plan your meeting with you.</p>
       <form class="hero-search" data-search>${ic("search")}<input type="search" name="q" id="hero-q" placeholder="Search games, songs, sessions…" aria-label="Search the guidebook"><button class="btn">Search</button></form>
       <div class="chips">${["rainy day", "campfire", "first aid", "knots", "Beavers", "night game", "compass", "patrol leader"].map((c) => `<a class="chip" href="#search/${encodeURIComponent(c)}">${c}</a>`).join("")}</div></div>
-      <div class="hero-art" aria-hidden="true">${orbit.map(([h, i, c, t, s, top, left, d]) => `<a class="orbit" tabindex="-1" href="${h}" style="top:${top};left:${left};animation-delay:${d}"><i style="background:${c}">${ic(i)}</i><span>${t}<small>${s}</small></span></a>`).join("")}</div></div>
+      <div class="roller" id="roller">
+        <div class="roller-head"><b>${ic("dice")}Meeting roller</b><small>a game, a song and a session, picked for you</small></div>
+        <div class="roller-cards" id="roller-cards">${rollerCards()}</div>
+        <div class="roller-actions"><button class="btn" id="hero-roll" type="button">${ic("shuffle")}Roll a meeting</button><a class="btn ghost" href="chat.html?lab=meeting">${ic("spark")}Plan it with Knot AI</a></div>
+        <small class="roller-foot">Rolled from ${GAMES.length} games · ${SONGS.length} songs · ${SESSIONS.length} sessions</small>
+      </div></div>
       <div class="stripes">${AGES.map((a, i) => `<span style="background:${a.color};animation-delay:${i * 0.08}s"></span>`).join("")}</div></section>
     <div class="wrap"><div class="tiles">
       ${[["#guide", "shield", "#e47534", LG_PAGES.length, "Leader's Guide", "from the LSA portal, in Arabic"], ["#books", "book", "#26a44f", SESSIONS.length, "Programme", "Yellow, Green & Red Book"], ["#resources", "scroll", "#0e9aa7", RES_ITEMS.length, "Resources", "games & activities from the portal"], ["#games", "dice", "#7c5cff", GAMES.length, "Games", `in ${CATS.length} categories`], ["#songs", "music", "#da6bff", SONGS.length, "Songs & yells", "for circle and campfire"], ["#ages", "users", "#e47534", AGES.length, "Age groups", "Beavers to Rovers"], ["chat.html", "spark", "#f28c38", 8, "Knot AI", "AI idea generators"]]
@@ -1377,6 +1419,7 @@
     if (page === "lab" && params.toString()) generate();
     effects();
     const h1 = main.querySelector("h1");
+    heroStart();
     document.title = page === "home" ? "The Leaders Knot · Saida 1 Scouts" : `${h1 ? h1.textContent : "Not found"} · The Leaders Knot`;
     if (!route.first) { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
     route.first = false;
