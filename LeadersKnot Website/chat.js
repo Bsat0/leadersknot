@@ -308,29 +308,29 @@
   }
 
   const PAGE_CSS = `body{font-family:Tajawal,Arial,sans-serif;color:#17231d;line-height:1.6;max-width:760px;margin:24px auto;padding:0 16px}
-    h1{font-size:20px;color:#14342a;margin:0 0 4px}.meta{color:#69756f;font-size:12px;margin:0 0 18px}
-    h4{color:#14342a;font-size:16px;margin:16px 0 6px}table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}
-    th,td{border:1px solid #c9d3ce;padding:6px 8px;text-align:start;vertical-align:top}th{background:#eef2f0;color:#14342a}
-    a{color:#2b6350}`;
+    h1{font-size:20px;color:#161616;margin:0 0 4px}.meta{color:#777777;font-size:12px;margin:0 0 18px}
+    h4{color:#161616;font-size:16px;margin:16px 0 6px}table{border-collapse:collapse;width:100%;margin:10px 0;font-size:13px}
+    th,td{border:1px solid #c9d3ce;padding:6px 8px;text-align:start;vertical-align:top}th{background:#eef2f0;color:#161616}
+    a{color:#0d4a38}`;
   const docFor = (answer) => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(titleOf(answer))}</title><style>${PAGE_CSS}</style></head>` +
     `<body dir="auto"><h1>${esc(titleOf(answer))}</h1><p class="meta">Knot AI · The Leaders Knot · ${new Date().toLocaleDateString("en-GB")}</p>${bodyHtml(answer)}</body></html>`;
   const fileName = (answer, ext) => titleOf(answer).replace(/[\\/:*?"<>|#]+/g, "").slice(0, 60).trim() + "." + ext;
 
   // The site logo (reef knot) + name, shown at the top of downloaded PDFs.
-  const PDF_HEADER = `<div class="pdf-head"><span class="pdf-mark"><svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-width="3.2"><path stroke="#f28c38" d="M2 10H17a5 5 0 0 1 0 10H2"/><path stroke="#f6efe0" d="M30 13H15a5 5 0 0 0 0 10H30"/><path stroke="#14342a" stroke-width="6.5" d="M14.5 20H8"/><path stroke="#f28c38" d="M14.5 20H8"/></svg></span>` +
+  const PDF_HEADER = `<div class="pdf-head"><span class="pdf-mark"><svg width="34" height="34" viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-width="3.2"><path stroke="#f28c38" d="M2 10H17a5 5 0 0 1 0 10H2"/><path stroke="#f6efe0" d="M30 13H15a5 5 0 0 0 0 10H30"/><path stroke="#161616" stroke-width="6.5" d="M14.5 20H8"/><path stroke="#f28c38" d="M14.5 20H8"/></svg></span>` +
     `<span class="pdf-brand"><b>The Leaders <em>Knot</em></b><small>Saida One Group</small></span></div>`;
   const PDF_CSS = `body{margin:0;background:#fff}
     .pdf-page{width:700px;padding:4px 0;margin:0;background:#fff;color:#17231d;font-family:Tajawal,Arial,sans-serif;font-size:14px;line-height:1.7}
-    .pdf-head{display:flex;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:18px;border-bottom:2px solid #14342a}
-    .pdf-mark{width:46px;height:46px;border-radius:13px;background:#14342a;display:flex;align-items:center;justify-content:center;border:2px solid #b8763f;box-sizing:border-box}
-    .pdf-brand b{display:block;font-family:"Bricolage Grotesque",Tajawal,sans-serif;font-size:20px;color:#14342a;line-height:1.1}
+    .pdf-head{display:flex;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:18px;border-bottom:2px solid #161616}
+    .pdf-mark{width:46px;height:46px;border-radius:13px;background:#161616;display:flex;align-items:center;justify-content:center;border:2px solid #b8763f;box-sizing:border-box}
+    .pdf-brand b{display:block;font-family:"Bricolage Grotesque",Tajawal,sans-serif;font-size:20px;color:#161616;line-height:1.1}
     .pdf-brand b em{font-style:normal;color:#f28c38}
-    .pdf-brand small{color:#69756f;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
-    h1{font-size:22px;font-weight:800;color:#14342a;margin:0 0 2px}.pdf-meta{color:#69756f;font-size:12px;margin:0 0 16px}
-    h4{font-size:16px;color:#14342a;margin:14px 0 6px}p{margin:0 0 8px}b{color:#14342a}
-    ul,ol{margin:4px 0 10px;padding-inline-start:22px}a{color:#2b6350;text-decoration:none;font-weight:700}
+    .pdf-brand small{color:#777777;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+    h1{font-size:22px;font-weight:800;color:#161616;margin:0 0 2px}.pdf-meta{color:#777777;font-size:12px;margin:0 0 16px}
+    h4{font-size:16px;color:#161616;margin:14px 0 6px}p{margin:0 0 8px}b{color:#161616}
+    ul,ol{margin:4px 0 10px;padding-inline-start:22px}a{color:#0d4a38;text-decoration:none;font-weight:700}
     table{width:100%;border-collapse:collapse;font-size:12.5px;margin:8px 0 12px}
-    th,td{border:1px solid #c9d3ce;padding:6px 8px;text-align:start;vertical-align:top}th{background:#eef2f0;color:#14342a}`;
+    th,td{border:1px solid #c9d3ce;padding:6px 8px;text-align:start;vertical-align:top}th{background:#eef2f0;color:#161616}`;
 
   // Renders the answer in a hidden left-to-right frame (so the right-to-left site can't shift it and Arabic keeps
   // its spacing), turns it into an A4 PDF with html2pdf (hosted in vendor/), and downloads it.

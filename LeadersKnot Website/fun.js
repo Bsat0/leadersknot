@@ -33,7 +33,7 @@
     ["res", "scroll", "#0e9aa7", "Librarian", "Browsed the portal resources"],
     ["lab", "spark", "#f28c38", "Idea maker", "Generated an Idea Lab plan"],
     ["wheel", "target", "#e5484d", "Lucky spin", "Spun the game wheel"],
-    ["save", "bookmark", "#14342a", "Collector", "Saved something to My kit"],
+    ["save", "bookmark", "#161616", "Collector", "Saved something to My kit"],
   ];
   const RANKS = [[0, "Tenderfoot"], [3, "Trail finder"], [6, "Pathmaker"], [9, "Campfire keeper"], [11, "Eagle leader"]];
   const KEY = "lg-stamps-v1";

@@ -79,58 +79,16 @@
 
   // ---------- home ----------
   const sparkCards = () => `<div dir="rtl" lang="ar"><small>المهمة</small><b>${esc(pick(IDEAS.missions))}</b></div><div dir="rtl" lang="ar"><small>المكان</small><b>${esc(pick(IDEAS.settings))}</b></div><div dir="rtl" lang="ar"><small>المفاجأة</small><b>${esc(pick(IDEAS.twists))}</b></div><div dir="rtl" lang="ar"><small>الجائزة</small><b>${esc(pick(IDEAS.rewards))}</b></div>`;
-  // ----- home hero: meeting roller (real items from the site, picked at random) -----
-  const rpick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-  function rollerCards() {
-    const g = rpick(GAMES), so = rpick(SONGS), se = SESSIONS.length ? rpick(SESSIONS) : null, c = CAT[g.type] || CATS[0];
-    const card = (href, color, icon, kind, title, sub, i) => `<a class="roll-card" href="${href}" style="--c:${color};--i:${i}"><span class="roll-kind">${ic(icon)}${kind}</span><b dir="rtl" lang="ar">${esc(title)}</b><small dir="auto">${esc(sub || "")}</small></a>`;
-    return [card("#game/" + g.id, c.c, c.icon, "Game", g.title, c.name, 0),
-      card("#song/" + so.id, "#da6bff", so.book ? "mic" : "music", so.book ? "Yell" : "Song", so.title, so.book ? "صرخة" : so.type, 1),
-      se ? card("#session/" + se.id, "#26a44f", "book", "Session", se.title, "الجلسة " + arNum(se.num), 2) : ""].join("");
-  }
-  const HERO_WORDS = ["meeting", "game night", "campfire", "rainy day", "hike", "camp", "big game"];
-  let heroWordTimer = null;
-  function heroStart() {
-    clearInterval(heroWordTimer);
-    if (!document.getElementById("hero-word") || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let i = 0;
-    heroWordTimer = setInterval(() => {
-      const el = document.getElementById("hero-word"); if (!el) { clearInterval(heroWordTimer); return; }
-      el.classList.add("out");
-      setTimeout(() => { i = (i + 1) % HERO_WORDS.length; el.textContent = HERO_WORDS[i]; el.classList.remove("out"); }, 280);
-    }, 2400);
-  }
-  document.addEventListener("click", (e) => {
-    const b = e.target.closest && e.target.closest("#hero-roll"); if (!b) return;
-    const box = document.getElementById("roller-cards"); if (!box) return;
-    box.classList.remove("rolling"); void box.offsetWidth; box.classList.add("rolling");
-    setTimeout(() => { box.classList.remove("rolling"); box.innerHTML = rollerCards(); }, 300);
-    const sv = b.querySelector("svg"); if (sv && sv.animate) sv.animate([{ transform: "rotate(0)" }, { transform: "rotate(360deg)" }], { duration: 550, easing: "ease-out" });
-  });
-  document.addEventListener("pointermove", (e) => { // gentle tilt of the roller toward the mouse
-    const r = document.getElementById("roller"); if (!r || e.pointerType !== "mouse") return;
-    const b = r.getBoundingClientRect(), x = (e.clientX - (b.left + b.width / 2)) / innerWidth, y = (e.clientY - (b.top + b.height / 2)) / innerHeight;
-    r.style.setProperty("--rx", (-y * 6).toFixed(2) + "deg"); r.style.setProperty("--ry", (x * 8).toFixed(2) + "deg");
-  });
-
   function home() {
     const day = Math.floor(Date.now() / 864e5);
     const orbit = [["#books", "book", "#26a44f", "Green Book", `${SESSIONS.length} sessions`, "8%", "4%", "0s"], ["#redbook", "book", "#b91111", "Red Book", "Pioneers 16–18", "30%", "48%", "1.2s"], ["#games", "dice", "#7c5cff", "Games", `${GAMES.length} with twists`, "58%", "8%", "2.1s"], ["chat.html", "spark", "#f28c38", "Knot AI", "AI idea lab", "80%", "44%", ".6s"], ["#guide", "shield", "#e47534", "Leader's Guide", "ceremonies & rules", "2%", "56%", "1.6s"]];
-    const dots = Array.from({ length: 18 }, (_, i) => { const a = AGES[i % AGES.length]; return `<i style="--x:${(i * 53) % 100}%;--y:${(i * 37) % 100}%;--s:${6 + (i * 7) % 12}px;--d:${(i * 0.7) % 6}s;--t:${9 + (i % 5) * 2}s;background:${a.color}"></i>`; }).join("");
-    return `<section class="hero hero2"><div class="hero-dots" aria-hidden="true">${dots}</div>
-      <svg class="hero-rope" viewBox="0 0 1440 560" preserveAspectRatio="none" aria-hidden="true"><path pathLength="1" d="M-40 470 C 180 380, 330 520, 520 430 S 760 250, 860 330 C 930 390, 1010 380, 1000 300 C 990 230, 900 230, 905 300 C 910 370, 1040 400, 1120 330 S 1300 160, 1500 210"/></svg>
-      <div class="wrap hero-in"><div>
+    return `<section class="hero hero3"><div class="hero-photo" aria-hidden="true"><img src="img/group-camp-1280.webp" alt="" fetchpriority="high"></div>
+      <div class="wrap hero-in"><div class="hero-copy">
       <span class="eyebrow">${ic("compass")}Saida 1 · The Leaders Knot</span>
-      <h1>Ready for the next<br><span class="hero-word" id="hero-word">meeting</span>?<em>Now you are.</em></h1>
+      <h1>Ready for the next meeting? <em>Now you are.</em></h1>
       <p class="lead">Games, songs, every LSA book from Beavers to Rovers, badges, age-group guides and Knot AI to plan your meeting with you.</p>
       <form class="hero-search" data-search>${ic("search")}<input type="search" name="q" id="hero-q" placeholder="Search games, songs, sessions…" aria-label="Search the guidebook"><button class="btn">Search</button></form>
-      <div class="chips">${["rainy day", "campfire", "first aid", "knots", "Beavers", "night game", "compass", "patrol leader"].map((c) => `<a class="chip" href="#search/${encodeURIComponent(c)}">${c}</a>`).join("")}</div></div>
-      <div class="roller" id="roller">
-        <div class="roller-head"><b>${ic("dice")}Meeting roller</b><small>a game, a song and a session, picked for you</small></div>
-        <div class="roller-cards" id="roller-cards">${rollerCards()}</div>
-        <div class="roller-actions"><button class="btn" id="hero-roll" type="button">${ic("shuffle")}Roll a meeting</button><a class="btn ghost" href="chat.html?lab=meeting">${ic("spark")}Plan it with Knot AI</a></div>
-        <small class="roller-foot">Rolled from ${GAMES.length} games · ${SONGS.length} songs · ${SESSIONS.length} sessions</small>
-      </div></div>
+      <div class="chips">${["rainy day", "campfire", "first aid", "knots", "Beavers", "night game", "compass", "patrol leader"].map((c) => `<a class="chip" href="#search/${encodeURIComponent(c)}">${c}</a>`).join("")}</div></div></div>
       <div class="stripes">${AGES.map((a, i) => `<span style="background:${a.color};animation-delay:${i * 0.08}s"></span>`).join("")}</div></section>
     <div class="wrap"><div class="tiles">
       ${[["#guide", "shield", "#e47534", LG_PAGES.length, "Leader's Guide", "from the LSA portal, in Arabic"], ["#books", "book", "#26a44f", SESSIONS.length, "Programme", "Yellow, Green & Red Book"], ["#resources", "scroll", "#0e9aa7", RES_ITEMS.length, "Resources", "games & activities from the portal"], ["#games", "dice", "#7c5cff", GAMES.length, "Games", `in ${CATS.length} categories`], ["#songs", "music", "#da6bff", SONGS.length, "Songs & yells", "for circle and campfire"], ["#ages", "users", "#e47534", AGES.length, "Age groups", "Beavers to Rovers"], ["chat.html", "spark", "#f28c38", 8, "Knot AI", "AI idea generators"]]
@@ -180,7 +138,7 @@
     const g = gamesFor(id), s = songsFor(id);
     const sec = LG.sections.find((x) => x.age === (id === "pioneers" ? "rovers" : id));
     const t = (href, icon, title, sub, c, tab) => ({ href, icon, title, sub, c, tab });
-    const book = { beavers: t("#beaverbook", "paw", "منهاج القنادس", "المراحل، القصة، الشارات", BB_C), cubs: t("#yellowbook", "book", "الدفتر الأصفر", `${arNum(YB.stages.length)} مراحل وأوسمة الهواية`, YB_C), scouts: t("#greenbook", "book", "الدفتر الأخضر", `${arNum(SESSIONS.length)} جلسة جاهزة`, "#26a44f"), pioneers: t("#redbook", "book", "الدفتر الأحمر", "المراحل والملاحق", "#b91111"), rovers: t("#redbook", "book", "الدفتر الأحمر", "المراحل والملاحق", "#b91111"), leaders: t("#guide", "flag", "دليل القائد", "الأنظمة والمراسم والتقنيات", "#14342a") }[id];
+    const book = { beavers: t("#beaverbook", "paw", "منهاج القنادس", "المراحل، القصة، الشارات", BB_C), cubs: t("#yellowbook", "book", "الدفتر الأصفر", `${arNum(YB.stages.length)} مراحل وأوسمة الهواية`, YB_C), scouts: t("#greenbook", "book", "الدفتر الأخضر", `${arNum(SESSIONS.length)} جلسة جاهزة`, "#26a44f"), pioneers: t("#redbook", "book", "الدفتر الأحمر", "المراحل والملاحق", "#b91111"), rovers: t("#redbook", "book", "الدفتر الأحمر", "المراحل والملاحق", "#b91111"), leaders: t("#guide", "flag", "دليل القائد", "الأنظمة والمراسم والتقنيات", "#161616") }[id];
     const items = [book];
     if (id === "scouts") items.push(t("#badgebook", "award", "دفتر الأوسمة", `${arNum((window.BADGEBOOK || { groups: [] }).groups.reduce((n, x) => n + x.badges.length, 0))} وساماً للزي`, "#1f7a3d"));
     if (id === "beavers") items.push(t("#beaverbook", "award", "شارات وأوسمة القنادس", `${arNum(BB.badges.length)} وساماً`, "#7c5cff"));
@@ -257,7 +215,7 @@
   const BDG = window.BADGEBOOK, BDG_C = "#26a44f";
   const BDG_ALL = BDG ? BDG.groups.flatMap((g) => g.badges.map((b) => Object.assign({ group: g }, b))) : [];
   const BDG_COL = [[/الأخضر الغامق/, "#1f6b35"], [/الأحمر الغامق/, "#8f1d1d"], [/الأزرق الغامق/, "#1d3f8f"], [/الأصفر الغامق/, "#b8860b"], [/الأصفر/, "#d9b300"], [/الأحمر/, "#e5484d"], [/الأزرق الفاتح/, "#3a9fd8"]];
-  const bdgColor = (b) => { const l = b.level || ""; for (const [r, c] of BDG_COL) if (r.test(l)) return c; return /الرائد/.test(b.group.name) ? "#c28a00" : "#14342a"; };
+  const bdgColor = (b) => { const l = b.level || ""; for (const [r, c] of BDG_COL) if (r.test(l)) return c; return /الرائد/.test(b.group.name) ? "#c28a00" : "#161616"; };
   const bdgKey = (id, n) => `lg-bdg-${id}-${n}`;
   const bdgDone = (b) => b.items.filter((_, n) => store.get(bdgKey(b.id, n)) === "1").length;
   const bdgEarned = (b) => b.items.length > 0 && bdgDone(b) === b.items.length;
@@ -303,7 +261,7 @@
   // ---------- Resources (LSA portal library, catalogued in Arabic) ----------
   const RES = window.RESOURCES || [];
   const RES_LOOK = { gamesv1: ["dice", "#7c5cff"], gamesv2: ["dice", "#e5484d"], pioneering: ["knot", "#c28a00"], "cubs-physical": ["run", "#26a44f"], "cubs-creativity": ["pen", "#f28c38"], "cubs-character": ["star", "#3b4a8f"], "cubs-affective": ["heart", "#e5484d"], "cubs-social": ["users", "#0e9aa7"], "cubs-spiritual": ["sun", "#c9a400"] };
-  const resLook = (r) => RES_LOOK[r.key] || ["book", "#14342a"];
+  const resLook = (r) => RES_LOOK[r.key] || ["book", "#161616"];
   const RES_ITEMS = RES.flatMap((r) => r.sections.flatMap((s) => s.items.map((it) => ({ it, r, s }))));
   const pdfAt = (r, p) => `${r.url}${p ? "#page=" + p : ""}`;
   const resItemCard = ({ it, r, s }) => { const [i, c] = resLook(r), ico = iconFor(it.name + " " + (it.gist || "")) || i;
@@ -379,7 +337,7 @@
   const LG = window.LEADERS_GUIDE || { sections: [] };
   const LG_PAGES = LG.sections.flatMap((s) => s.pages.map((p) => Object.assign(p, { sec: s })));
   const LG_ICON = { foundations: "compass", rules: "shield", ceremonies: "flag", group: "team", beavers: "leaf", cubs: "moon", scouts: "compass", rovers: "flame", technical: "knot" };
-  const lgColor = (s) => (s.age && AGE[s.age] ? AGE[s.age].color : { foundations: "#14342a", rules: "#3b4a8f", ceremonies: "#e47534", group: "#c28a00", technical: "#0e9aa7" }[s.key] || "#14342a");
+  const lgColor = (s) => (s.age && AGE[s.age] ? AGE[s.age].color : { foundations: "#161616", rules: "#3b4a8f", ceremonies: "#e47534", group: "#c28a00", technical: "#0e9aa7" }[s.key] || "#161616");
   const AR_COL = { "أخضر": "#2e8b3d", "أخضر قاتم": "#1d5a2a", "أسود": "#1b1b1b", "أزرق سماوي": "#7cc6f2", "عنابي": "#7b1e3a", "برتقالي": "#f28c38", "رمادي": "#9a9a9a", "أحمر": "#d42a2a", "أزرق قاتم": "#1f3a7a", "أبيض": "#ffffff", "أزرق": "#2f6fd6", "أصفر": "#f7d417", "بني": "#7a4a22", "زهر": "#f49ac1", "بني قاتم": "#4a2a12", "أسمر": "#9c6b3c", "كاكي": "#b5a46a", "كحلي": "#14234d" };
   const MORSE = { A: ".-", B: "-...", C: "-.-.", D: "-..", E: ".", F: "..-.", G: "--.", H: "....", I: "..", J: ".---", K: "-.-", L: ".-..", M: "--", N: "-.", O: "---", P: ".--.", Q: "--.-", R: ".-.", S: "...", T: "-", U: "..-", V: "...-", W: ".--", X: "-..-", Y: "-.--", Z: "--..", 1: ".----", 2: "..---", 3: "...--", 4: "....-", 5: ".....", 6: "-....", 7: "--...", 8: "---..", 9: "----.", 0: "-----" };
   const toMorse = (s) => s.toUpperCase().split("").map((c) => (c === " " ? "/" : MORSE[c] || "")).filter(Boolean).join(" ");
@@ -538,7 +496,7 @@
     return pageHead({ eyebrow: "لعب بهدف", title: "الألعاب", crumb: ["#resources", "الموارد"], text: `${arNum(GAMES.length)} لعبة في ${arNum(CATS.length)} فئات، ولكل لعبة تغيير يجعلها جديدة.`, icon: "dice", accent: "#7c5cff", rtl: true }) +
       `<section class="section" dir="rtl" lang="ar"><div class="wrap">
       <div class="cats" role="group" aria-label="Categories">
-        <button class="cat" style="--c:#14342a" data-cat="" aria-pressed="${!gf.cat}"><span class="ico-badge">${ic("dice")}</span><b>كل الألعاب</b><small>${arNum(GAMES.length)}</small></button>
+        <button class="cat" style="--c:#161616" data-cat="" aria-pressed="${!gf.cat}"><span class="ico-badge">${ic("dice")}</span><b>كل الألعاب</b><small>${arNum(GAMES.length)}</small></button>
         ${CATS.map((c) => `<button class="cat" style="--c:${c.c}" data-cat="${esc(c.id)}" aria-pressed="${gf.cat === c.id}"><span class="ico-badge">${ic(c.icon)}</span><b>${esc(c.name)}</b><small>${arNum(GAMES.filter((g) => g.type === c.id).length)} ألعاب</small></button>`).join("")}
       </div>
       <div id="cat-intro"></div>
@@ -792,7 +750,7 @@
     { id: "girlscouts", name: "المرشدات", color: "#1f8a5a", book: "scouts" },
     { id: "pioneers", name: "الرائدات", color: "#b91111", book: "pioneers" },
     { id: "rovers", name: "الجوالة", color: "#8f1d1d", book: "rovers" },
-    { id: "leaders", name: "القادة", color: "#2b6350", book: "" }, // admins only: the group's leaders, split by unit
+    { id: "leaders", name: "القادة", color: "#0d4a38", book: "" }, // admins only: the group's leaders, split by unit
   ];
   const unitOf = (id) => TEAM_UNITS.find((u) => u.id === id);
   const unitName = (id) => (id === "group" ? "قيادة الفوج" : (unitOf(id) || {}).name || "");
@@ -996,7 +954,7 @@
     const unit = singleUnit(); if (!unit) return pickUnitNote();
     const ms = activeMembers(), names = patrolsOf(unit);
     const groups = names.map((p, i) => [p, ms.filter((m) => m.patrol === p), PATROL_COLORS[i % PATROL_COLORS.length]]);
-    [...new Set(ms.map((m) => m.patrol).filter((p) => p && !names.includes(p)))].forEach((p) => groups.push([p, ms.filter((m) => m.patrol === p), "#69756f"]));
+    [...new Set(ms.map((m) => m.patrol).filter((p) => p && !names.includes(p)))].forEach((p) => groups.push([p, ms.filter((m) => m.patrol === p), "#777777"]));
     const none = ms.filter((m) => !m.patrol).sort(byName);
     const avg = (list) => { const v = list.map(attOf).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
     const placed = ms.length - none.length;
@@ -1009,7 +967,7 @@
       <p class="muted tm-dnd-hint">${ic("hand")}اسحب الاسم وأفلته في طليعته، أو على الشريط الذي يظهر أسفل الشاشة. على الهاتف: اضغط مطوّلاً على الاسم حتى يرتفع، ثم اسحب.</p>
       <p class="muted tm-pnone" id="tm-pnone" hidden>لا أحد بهذا الاسم.</p>
       <div class="tm-pat-layout">
-        <aside class="tm-patrol tm-unassigned" style="--c:#9aa49f" data-drop-patrol="">
+        <aside class="tm-patrol tm-unassigned" style="--c:#9a9a9a" data-drop-patrol="">
           <div class="tm-patrol-top"><span class="tm-patrol-ic">${ic("users")}</span><div><b>بلا طليعة</b><small>${none.length ? none.length + " بانتظار طليعة" : "الجميع في طلائع 🎉"}</small></div></div>
           ${none.length ? `<ul class="tm-un-list">${none.map(patItem).join("")}</ul>` : `<p class="muted tm-empty">كل الأفراد في طلائع. اسحب أي فرد إلى هنا لإخراجه من طليعته.</p>`}
         </aside>
@@ -1108,7 +1066,7 @@
     if (["dashboard", "members", "patrols", "attendance", "account"].includes(tab)) teamTab = tab;
     if (account === undefined || (account && account.approved && !teamLoaded)) setTimeout(loadAccount, 0);
     else setTimeout(() => { if (teamTab === "account") drawAdmin(); }, 0);
-    return pageHead({ eyebrow: "حسابات القادة", title: "فريقي", text: "أفراد وحدتك في مكان واحد: الملفات، المراحل، الطلائع، أعياد الميلاد والحضور، يعمل عليها كل قادة الوحدة معاً.", icon: "team", accent: "#2b6350", rtl: true }) +
+    return pageHead({ eyebrow: "حسابات القادة", title: "فريقي", text: "أفراد وحدتك في مكان واحد: الملفات، المراحل، الطلائع، أعياد الميلاد والحضور، يعمل عليها كل قادة الوحدة معاً.", icon: "team", accent: "#0d4a38", rtl: true }) +
       `<section class="section"><div class="wrap" id="team-root" dir="rtl" lang="ar">${teamBody()}</div></section>`;
   }
   const teamRedraw = () => { const r = document.getElementById("team-root"); if (!r) return; r.innerHTML = teamBody(); if (account && account.approved && teamTab === "account") drawAdmin(); if (teamTab === "patrols" && patQ) patFilter(); };
@@ -1167,7 +1125,7 @@
     const names = patrolsOf(unit);
     const dock = document.createElement("div");
     dock.className = "tm-dock"; dock.dir = "rtl";
-    dock.innerHTML = `<small>أفلت هنا</small><div>${names.map((p, i) => `<span data-drop-patrol="${esc(p)}" style="--c:${PATROL_COLORS[i % PATROL_COLORS.length]}"${p === from ? ' class="cur"' : ""}>${esc(p)}</span>`).join("")}<span data-drop-patrol="" style="--c:#9aa49f"${from ? "" : ' class="cur"'}>${isLd(unit) ? "بلا وحدة" : "بلا طليعة"}</span></div>`;
+    dock.innerHTML = `<small>أفلت هنا</small><div>${names.map((p, i) => `<span data-drop-patrol="${esc(p)}" style="--c:${PATROL_COLORS[i % PATROL_COLORS.length]}"${p === from ? ' class="cur"' : ""}>${esc(p)}</span>`).join("")}<span data-drop-patrol="" style="--c:#9a9a9a"${from ? "" : ' class="cur"'}>${isLd(unit) ? "بلا وحدة" : "بلا طليعة"}</span></div>`;
     document.body.appendChild(dock);
     return dock;
   }
@@ -1419,7 +1377,6 @@
     if (page === "lab" && params.toString()) generate();
     effects();
     const h1 = main.querySelector("h1");
-    heroStart();
     document.title = page === "home" ? "The Leaders Knot · Saida 1 Scouts" : `${h1 ? h1.textContent : "Not found"} · The Leaders Knot`;
     if (!route.first) { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }
     route.first = false;
