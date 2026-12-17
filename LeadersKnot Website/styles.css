@@ -1085,3 +1085,6 @@ a { color: var(--ink); }
 /* white pill buttons on coloured cards: dark text so they read */
 .book .btn, .book .btn:hover { background: #fff; color: var(--ink); }
 .book .btn svg { stroke: currentColor; }
+/* Open buttons sit on one line at the bottom of every book card */
+.book p { margin-bottom: 1.2rem; }
+.book .btn { margin-top: auto; }
