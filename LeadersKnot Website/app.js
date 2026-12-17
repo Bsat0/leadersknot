@@ -10,6 +10,10 @@
   const SESSIONS = (window.GREENBOOK || []).slice().sort((a, b) => keyNum(a) - keyNum(b));
   const main = document.getElementById("main");
   const AGE = Object.fromEntries(AGES.map((a) => [a.id, a]));
+  // Pioneers and Rovers are one red unit (like Guides & Scouts in green). "rovers" stays as an alias for old links and data.
+  if (AGE.pioneers) AGE.rovers = AGE.pioneers;
+  const oneRed = (ids) => [...new Set((ids || []).map((x) => (x === "rovers" ? "pioneers" : x)))];
+  GAMES.forEach((g) => { g.ages = oneRed(g.ages); }); SONGS.forEach((x) => { x.ages = oneRed(x.ages); });
 
   // ---------- game categories ----------
   const CATS = [
@@ -118,7 +122,7 @@
     cubs: () => { const g = (h) => ((YB && YB.intro || []).find((x) => x.heading === h) || {}).lines || [];
       return [["الشعار", g("الشعار"), "#e47534", "smile"], ["الشريعة", g("الشريعة"), "#26a44f", "scroll"], ["حكم الغاب", g("حكم الغاب"), "#7c5cff", "paw"], ["الوعد", g("الوعد"), "#e5484d", "hand"]]; },
     scouts: () => [["الشعار", ["مرشدة دوماً.... مستعدة", "كشاف دوماً.... مستعد"], "#e47534", "smile"], ["الوعد", SCOUT_PROMISE, "#e5484d", "hand"], ["فضائل الكشاف الثلاث", ["الصدق", "الطهارة", "الإخلاص"], "#26a44f", "heart"], ["واجب الكشاف اليومي", ["عمل الخير."], "#7c5cff", "star"]],
-    pioneers: () => [["الشعار", ["رائدة.... خدومة"], "#e47534", "smile"], ["الوعد", SCOUT_PROMISE, "#e5484d", "hand"]],
+    pioneers: () => [["الشعار", ["رائدة.... خدومة", "جوال.... خدوم"], "#e47534", "smile"], ["الوعد", SCOUT_PROMISE, "#e5484d", "hand"]],
     rovers: () => [["الشعار", ["جوال.... خدوم"], "#e47534", "smile"], ["الوعد", SCOUT_PROMISE, "#e5484d", "hand"]],
   };
   // القانون الكشفي, as sent by the user (Saida 1), 2026-12-13. [key word, rest of the article]
@@ -130,7 +134,7 @@
     if (id === "beavers") return { title: "طريق القندس", href: "#beaverbook", cls: "bb", steps: BB.stages.map((s, i) => [s.name.replace(/^مرحلة\s*/, ""), ["leaf", "paw", "drop", "sun", "star"][i] || "star"]) };
     if (id === "cubs") return { title: "طريق الجرموز", href: "#yellowbook", cls: "", steps: YB.stages.map((s, i) => [s.name.replace(/^مرحلة\s*/, ""), YB_STAGE_ICON[i] || "star"]) };
     if (id === "scouts") return { title: "طريق الكشاف", href: "#greenbook", cls: "gb", steps: LEVELS.map((l, i) => [l.ar, ["flag", "check", "tent", "compass", "award", "star"][i] || "star"]) };
-    if (id === "pioneers" || id === "rovers") return { title: id === "pioneers" ? "طريق الرائدة" : "طريق الجوال", href: "#redbook", cls: "rb", steps: RB.stages.map((s, i) => [(s.name || s.title).replace(/^مرحلة\s*/, "").replace(/"/g, ""), RB_ICONS[i] || "star"]) };
+    if (id === "pioneers" || id === "rovers") return { title: "طريق الرائدة والجوال", href: "#redbook", cls: "rb", steps: RB.stages.map((s, i) => [(s.name || s.title).replace(/^مرحلة\s*/, "").replace(/"/g, ""), RB_ICONS[i] || "star"]) };
     return null;
   }
   // What a leader can open for each unit, in order.
@@ -157,6 +161,7 @@
   }
 
   function ageDetail(id) {
+    if (id === "rovers") id = "pioneers";
     const a = AGE[id]; if (!a) return notFound();
     const idCards = UNIT_ID[id] ? UNIT_ID[id]() : [];
     const path = unitPath(id), m = unitMenu(id, a);
@@ -263,6 +268,7 @@
   const RES_LOOK = { gamesv1: ["dice", "#7c5cff"], gamesv2: ["dice", "#e5484d"], pioneering: ["knot", "#c28a00"], "cubs-physical": ["run", "#26a44f"], "cubs-creativity": ["pen", "#f28c38"], "cubs-character": ["star", "#3b4a8f"], "cubs-affective": ["heart", "#e5484d"], "cubs-social": ["users", "#0e9aa7"], "cubs-spiritual": ["sun", "#c9a400"] };
   const resLook = (r) => RES_LOOK[r.key] || ["book", "#161616"];
   const RES_ITEMS = RES.flatMap((r) => r.sections.flatMap((s) => s.items.map((it) => ({ it, r, s }))));
+  RES_ITEMS.forEach((x) => { if (x.it.ages) x.it.ages = oneRed(x.it.ages); });
   const pdfAt = (r, p) => `${r.url}${p ? "#page=" + p : ""}`;
   const resItemCard = ({ it, r, s }) => { const [i, c] = resLook(r), ico = iconFor(it.name + " " + (it.gist || "")) || i;
     return `<article class="card res-item" style="--c:${c}" dir="rtl" lang="ar"><div class="card-top"><span class="ico-badge">${ic(ico)}</span><span class="tag gray">${esc(s.title)}</span></div>
