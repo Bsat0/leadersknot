@@ -16,6 +16,7 @@
 // - Repeated failed logins (and wrong group codes) for an email are blocked for 15 minutes.
 const crypto = require("crypto");
 const { neon } = require("@neondatabase/serverless");
+let webpush = null; try { webpush = require("web-push"); } catch (e) { /* push notifications off until the package is installed */ }
 
 const DB_URL = process.env.DATABASE_URL || process.env.POSTGRES_URL || "";
 const sql = DB_URL ? neon(DB_URL) : null;
@@ -67,6 +68,13 @@ function setup() {
     await q(`CREATE INDEX IF NOT EXISTS unit_members_unit ON unit_members (unit)`);
     await q(`CREATE TABLE IF NOT EXISTS unit_meetings (unit TEXT NOT NULL, date DATE NOT NULL, present JSONB NOT NULL DEFAULT '[]', PRIMARY KEY (unit, date))`);
     await q(`CREATE TABLE IF NOT EXISTS unit_patrols (unit TEXT PRIMARY KEY, patrols JSONB NOT NULL)`);
+    // Meeting announcements by group-level leaders, and the phones/browsers that asked for notifications.
+    await q(`CREATE TABLE IF NOT EXISTS announcements (
+      id BIGSERIAL PRIMARY KEY, title TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', date DATE NOT NULL, time TEXT NOT NULL DEFAULT '',
+      place TEXT NOT NULL DEFAULT '', by_id BIGINT, by_name TEXT NOT NULL DEFAULT '', created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), reminded BOOLEAN NOT NULL DEFAULT FALSE)`);
+    await q(`CREATE TABLE IF NOT EXISTS push_subs (
+      endpoint TEXT PRIMARY KEY, leader_id BIGINT NOT NULL REFERENCES leaders(id) ON DELETE CASCADE, sub JSONB NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now())`);
     await q(`CREATE TABLE IF NOT EXISTS roster (email TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', role TEXT NOT NULL DEFAULT '', unit TEXT NOT NULL DEFAULT '')`);
     for (const [u, p] of Object.entries(DEFAULT_PATROLS)) await q(`INSERT INTO unit_patrols (unit, patrols) VALUES ($1, $2) ON CONFLICT (unit) DO NOTHING`, [u, JSON.stringify(p)]);
     if (!(await q(`SELECT 1 FROM settings WHERE key = 'leaders_seeded'`)).length) {
@@ -147,6 +155,48 @@ function cleanMember(m) {
   return out;
 }
 const cleanPresent = (p) => (Array.isArray(p) ? p.map((x) => text(x, 60)).filter(Boolean).slice(0, 500) : []);
+
+// ----- meeting announcements and push notifications -----
+// Dates are the group's local dates (Lebanon).
+const localDate = (plusDays) => new Date(Date.now() + (plusDays || 0) * 864e5).toLocaleDateString("en-CA", { timeZone: "Asia/Beirut" });
+const cleanTime = (v) => (/^\d{2}:\d{2}$/.test(String(v || "")) ? String(v) : "");
+const ANN_COLS = `id, title, details, to_char(date, 'YYYY-MM-DD') AS date, time, place, by_name, by_id, updated_at`;
+const AR_DAYS = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+const annWhen = (a) => { const d = new Date(a.date + "T12:00:00Z"); return `${AR_DAYS[d.getUTCDay()]} ${d.getUTCDate()}/${d.getUTCMonth() + 1}${a.time ? " · " + a.time : ""}${a.place ? " · " + a.place : ""}`; };
+// VAPID keys identify this site to the browsers' push services. Made once and kept in the database (never in the repo).
+async function vapid() {
+  if (!webpush) return null;
+  const row = (await q(`SELECT value FROM settings WHERE key = 'vapid'`))[0];
+  let keys = row ? JSON.parse(row.value) : null;
+  if (!keys) {
+    keys = webpush.generateVAPIDKeys();
+    await q(`INSERT INTO settings (key, value) VALUES ('vapid', $1) ON CONFLICT (key) DO NOTHING`, [JSON.stringify(keys)]);
+    keys = JSON.parse((await q(`SELECT value FROM settings WHERE key = 'vapid'`))[0].value);
+  }
+  return keys;
+}
+// Send one notification to every approved leader who turned notifications on. Dead subscriptions are removed.
+async function pushAll(payload, exceptLeader) {
+  const keys = await vapid(); if (!keys) return 0;
+  const subs = await q(`SELECT p.endpoint, p.sub FROM push_subs p JOIN leaders l ON l.id = p.leader_id WHERE l.approved AND p.leader_id <> $1`, [exceptLeader || 0]);
+  const opts = { vapidDetails: { subject: "https://knot.saidaone.space", publicKey: keys.publicKey, privateKey: keys.privateKey }, TTL: 86400, timeout: 8000 };
+  let sent = 0;
+  await Promise.all(subs.map(async (s) => {
+    try { await webpush.sendNotification(s.sub, JSON.stringify(payload), opts); sent++; }
+    catch (e) { if (e && (e.statusCode === 404 || e.statusCode === 410)) await q(`DELETE FROM push_subs WHERE endpoint = $1`, [s.endpoint]); else console.error("push", e && e.statusCode); }
+  }));
+  return sent;
+}
+// Once a day (Vercel cron): remind everyone of tomorrow's announced meetings. Each meeting is reminded only once.
+async function remindTomorrow() {
+  const due = await q(`SELECT ${ANN_COLS} FROM announcements WHERE date = $1 AND NOT reminded`, [localDate(1)]);
+  let sent = 0;
+  for (const a of due) {
+    await q(`UPDATE announcements SET reminded = TRUE WHERE id = $1`, [a.id]);
+    sent += await pushAll({ title: "تذكير: غداً " + a.title, body: annWhen(a), url: "/#team/meetings", tag: "ann-" + a.id });
+  }
+  return { meetings: due.length, sent };
+}
 
 // Supabase import: map the group's existing records into the site's format.
 const SB_UNIT = { boyscouts: "boyscouts", girlscouts: "girlscouts", cubs: "cubs", cubscouts: "cubs", pioneers: "pioneers", rovers: "rovers", beavers: "beavers" };
@@ -229,6 +279,12 @@ module.exports = async function handler(req, res) {
       if (token) await q(`DELETE FROM sessions WHERE token_hash = $1`, [sha(token)]);
       setSession(res, "", 0);
       return send(200, { ok: true });
+    }
+
+    if (action === "cron" && req.method === "GET") {
+      const secret = process.env.CRON_SECRET;
+      if (secret && String(req.headers.authorization || "") !== "Bearer " + secret) return send(401, { error: "not_allowed" });
+      return send(200, await remindTomorrow());
     }
 
     const me = await currentLeader(req);
@@ -350,6 +406,44 @@ module.exports = async function handler(req, res) {
 
     // ----- approved leaders: their unit's shared records -----
     if (!me.approved) return send(403, { error: "pending", message: "حسابك بانتظار موافقة المدير." });
+
+    // ----- meeting announcements: every approved leader reads; group-level leaders and admins post -----
+    if (action === "announcements" && req.method === "GET") {
+      const rows = await q(`(SELECT ${ANN_COLS} FROM announcements WHERE date >= $1 ORDER BY date, time) UNION ALL (SELECT * FROM (SELECT ${ANN_COLS} FROM announcements WHERE date < $1 ORDER BY date DESC LIMIT 5) p)`, [localDate(0)]);
+      const subs = (await q(`SELECT count(*)::int AS n FROM push_subs WHERE leader_id = $1`, [me.id]))[0].n;
+      return send(200, { announcements: rows, today: localDate(0), canPost: seesAll(me), push: !!webpush, subscribed: subs > 0 });
+    }
+    if (action === "announce" && (req.method === "POST" || req.method === "DELETE")) {
+      if (!seesAll(me)) return send(403, { error: "لقائد الفوج ومساعده فقط." });
+      const id = parseInt(body.id, 10) || 0;
+      if (req.method === "DELETE") { await q(`DELETE FROM announcements WHERE id = $1`, [id]); return send(200, { ok: true }); }
+      const a = { title: text(body.title, 120), details: text(body.details, 1500), date: isoDate(body.date), time: cleanTime(body.time), place: text(body.place, 160) };
+      if (!a.title) return send(400, { error: "الرجاء كتابة عنوان الاجتماع." });
+      if (!a.date) return send(400, { error: "الرجاء اختيار تاريخ الاجتماع." });
+      if (!id && a.date < localDate(0)) return send(400, { error: "التاريخ في الماضي." });
+      const row = id
+        ? (await q(`UPDATE announcements SET title = $2, details = $3, date = $4::date, time = $5, place = $6, updated_at = now(), reminded = reminded AND date = $4::date WHERE id = $1 RETURNING ${ANN_COLS}`, [id, a.title, a.details, a.date, a.time, a.place]))[0]
+        : (await q(`INSERT INTO announcements (title, details, date, time, place, by_id, by_name) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ${ANN_COLS}`, [a.title, a.details, a.date, a.time, a.place, me.id, me.name]))[0];
+      if (!row) return send(404, { error: "الإعلان غير موجود." });
+      let sent = 0;
+      if (!id || body.notify) sent = await pushAll({ title: (id ? "تعديل: " : "اجتماع مهم: ") + row.title, body: annWhen(row), url: "/#team/meetings", tag: "ann-" + row.id }, me.id);
+      return send(200, { announcement: row, sent });
+    }
+    if (action === "push-key" && req.method === "GET") {
+      const keys = await vapid();
+      return keys ? send(200, { key: keys.publicKey }) : send(503, { error: "الإشعارات غير متاحة بعد على الخادم." });
+    }
+    if (action === "push-sub" && (req.method === "POST" || req.method === "DELETE")) {
+      const sub = body.sub || {}, endpoint = text(sub.endpoint, 1000);
+      if (!/^https:\/\//.test(endpoint)) return send(400, { error: "اشتراك غير صالح." });
+      if (req.method === "DELETE") { await q(`DELETE FROM push_subs WHERE endpoint = $1 AND leader_id = $2`, [endpoint, me.id]); return send(200, { ok: true }); }
+      const keys = sub.keys || {};
+      if (!keys.p256dh || !keys.auth) return send(400, { error: "اشتراك غير صالح." });
+      const clean = { endpoint, keys: { p256dh: text(keys.p256dh, 200), auth: text(keys.auth, 100) } };
+      await q(`INSERT INTO push_subs (endpoint, leader_id, sub) VALUES ($1, $2, $3) ON CONFLICT (endpoint) DO UPDATE SET leader_id = EXCLUDED.leader_id, sub = EXCLUDED.sub`, [endpoint, me.id, JSON.stringify(clean)]);
+      return send(200, { ok: true });
+    }
+
     const wanted = text((req.query && req.query.unit) || body.unit, 20);
     const units = scope(me, wanted);
     if (!units.length) return send(403, { error: "no_unit", message: "لم تُحدَّد وحدتك بعد. اطلب من المدير تعيينها." });

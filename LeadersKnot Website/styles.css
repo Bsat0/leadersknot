@@ -1104,3 +1104,55 @@ a { color: var(--ink); }
 .tm-bdays li.today .bd-day { background: var(--u5, #e47534); color: #fff; }
 .tm-bdays li.today .bd-day small { color: #fff; }
 .tm-bdays li.past { opacity: .55; }
+
+/* Meetings: announcements, banner, notifications */
+.ann-banner { display: flex; align-items: center; gap: .9rem; padding: .9rem 1.1rem; margin: 0 0 1.2rem; border-radius: 18px; background: #161616; color: #fff; box-shadow: var(--sh); }
+.ann-banner > svg { flex: none; width: 34px; height: 34px; padding: 7px; border-radius: 50%; background: var(--u5, #e47534); color: #fff; }
+.ann-banner > div { flex: 1; min-width: 0; display: grid; gap: .1rem; }
+.ann-banner small { color: #f3c9ab; font-size: .8rem; font-weight: 700; }
+.ann-banner b { font-size: 1.05rem; }
+.ann-banner span { color: rgba(255,255,255,.75); font-size: .88rem; }
+.ann-banner .btn { background: #fff; color: var(--ink); flex: none; }
+.ann-home { margin-top: 1.4rem; }
+.ann-home .ann-banner { margin: 0; }
+.ann-push { display: flex; align-items: center; gap: 1rem; margin-bottom: 1.2rem; }
+.ann-push > div { flex: 1; }
+.ann-push h3 { margin: 0 0 .2rem; }
+.ann-push p { margin: 0; }
+.ann-push-ic { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--paper-2, #f3f3f3); color: var(--u5, #e47534); }
+.ann-push-ic svg { width: 22px; height: 22px; }
+.ann-push.on .ann-push-ic { background: #e7f5ec; color: #26a44f; }
+.ann-new { display: flex; align-items: center; flex-wrap: wrap; gap: .8rem; margin-bottom: 1.4rem; }
+.ann-form { border-top-color: var(--u5, #e47534); }
+.ann-h { margin: .4rem 0 .8rem; }
+.ann-list { display: grid; gap: .9rem; }
+.ann-card { display: flex; gap: 1rem; padding: 1.1rem; border: 1px solid var(--line); border-radius: 18px; background: #fff; box-shadow: var(--sh); }
+.ann-date { flex: none; display: grid; place-items: center; align-content: center; width: 76px; padding: .6rem .3rem; border-radius: 14px; background: #161616; color: #fff; text-align: center; line-height: 1.15; }
+.ann-date b { font-size: 1.9rem; font-family: var(--display, inherit); }
+.ann-date small { font-size: .72rem; color: rgba(255,255,255,.75); }
+.ann-body { flex: 1; min-width: 0; }
+.ann-left { display: inline-block; padding: .15rem .6rem; border-radius: 999px; background: #fff1e7; color: #b4531a; font-size: .78rem; font-weight: 700; }
+.ann-body h3 { margin: .35rem 0 .3rem; }
+.ann-meta { display: flex; flex-wrap: wrap; gap: .4rem 1rem; margin: 0 0 .4rem; color: var(--muted); font-size: .9rem; }
+.ann-meta span { display: inline-flex; align-items: center; gap: .3rem; }
+.ann-meta svg { width: 16px; height: 16px; }
+.ann-details { white-space: pre-line; margin: .3rem 0 .5rem; }
+.ann-by { font-size: .82rem; margin: 0 0 .7rem; }
+.ann-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.ann-actions .ann-wa { background: #128c4a; color: #fff; }
+.ann-actions .ann-wa:hover { background: #0e7a40; }
+.ann-actions .danger { color: #b91111; }
+.ann-card.past { opacity: .6; box-shadow: none; }
+.ann-card.past .ann-date { background: #9a9a9a; }
+.ann-past { margin-top: 1.4rem; }
+.ann-past summary { cursor: pointer; font-weight: 700; margin-bottom: .8rem; }
+.empty-state.small { padding: 2rem 1rem; }
+@media (max-width: 620px) {
+  .ann-banner { flex-wrap: wrap; }
+  .ann-banner .btn { width: 100%; justify-content: center; }
+  .ann-push { flex-wrap: wrap; }
+  .ann-push .btn { width: 100%; justify-content: center; }
+  .ann-card { padding: .9rem; gap: .75rem; }
+  .ann-date { width: 62px; }
+  .ann-actions .btn { flex: 1 1 auto; justify-content: center; }
+}

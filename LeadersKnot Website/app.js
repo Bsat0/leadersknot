@@ -773,7 +773,7 @@
   async function loadAccount() {
     try { account = (await api("me")).leader; acctError = ""; }
     catch (e) { account = null; acctError = e.code === "no_database" ? "setup" : e.message; }
-    if (account && account.approved) await loadTeam();
+    if (account && account.approved) await Promise.all([loadTeam(), loadAnn()]);
     teamRedraw();
   }
   async function loadTeam() {
@@ -1061,31 +1061,153 @@
     } catch (e) { box.innerHTML = `<h3>المدير</h3><p class="muted">${esc(e.message)}</p>`; }
   }
 
+  // ----- Meetings: announcements by the group leader / assistant (api/account.js "announcements"), phone notifications, WhatsApp, calendar -----
+  let ann = { list: [], loaded: false, canPost: false, push: false, today: "" }, annEdit = null, pushState = "unknown";
+  async function loadAnn() {
+    try { localStorage.setItem("lk_in", "1"); } catch (e) {}
+    try { const r = await api("announcements"); ann = { list: r.announcements || [], loaded: true, canPost: !!r.canPost, push: !!r.push, today: r.today || todayISO() }; }
+    catch (e) { ann.loaded = true; }
+    checkPush();
+  }
+  const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = () => window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const pushSupported = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+  async function checkPush() {
+    let s = "off";
+    if (!pushSupported()) s = isIOS() && !standalone() ? "ios" : "unsupported";
+    else if (Notification.permission === "denied") s = "denied";
+    else { try { const reg = await navigator.serviceWorker.getRegistration("/"); const sub = reg && (await reg.pushManager.getSubscription()); s = sub ? "on" : "off"; } catch (e) { s = "off"; } }
+    if (s !== pushState) { pushState = s; if (teamTab === "meetings") teamRedraw(); }
+  }
+  const b64key = (k) => { const p = "=".repeat((4 - (k.length % 4)) % 4), raw = atob((k + p).replace(/-/g, "+").replace(/_/g, "/")); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
+  async function pushOn() {
+    if (!pushSupported()) return checkPush();
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { toast(perm === "denied" ? "رُفضت الإشعارات. فعّلها من إعدادات المتصفح." : "لم تُفعَّل الإشعارات.", "x"); return checkPush(); }
+    const reg = await navigator.serviceWorker.register("/sw.js", { scope: "/" }); await navigator.serviceWorker.ready;
+    const { key } = await api("push-key");
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64key(key) });
+    await api("push-sub", "POST", { sub: sub.toJSON() });
+    pushState = "on"; toast("فُعّلت الإشعارات على هذا الجهاز");
+  }
+  async function pushOff() {
+    const reg = await navigator.serviceWorker.getRegistration("/"), sub = reg && (await reg.pushManager.getSubscription());
+    if (sub) { await api("push-sub", "DELETE", { sub: sub.toJSON() }).catch(() => {}); await sub.unsubscribe(); }
+    pushState = "off"; toast("أُوقفت الإشعارات على هذا الجهاز");
+  }
+  const AR_DAY = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+  const annDay = (a) => AR_DAY[new Date(a.date + "T12:00:00").getDay()];
+  const annWhen = (a) => `${annDay(a)} ${fmtDate(a.date)}${a.time ? " · " + a.time : ""}`;
+  const annLeft = (a) => { const d = Math.round((new Date(a.date + "T12:00:00") - new Date((ann.today || todayISO()) + "T12:00:00")) / 864e5); return d === 0 ? "اليوم" : d === 1 ? "غداً" : d < 0 ? "انتهى" : `بعد ${d} ${d <= 10 ? "أيام" : "يوماً"}`; };
+  const upcomingAnn = () => ann.list.filter((a) => a.date >= (ann.today || todayISO()));
+  const SITE = "https://knot.saidaone.space";
+  const waText = (a) => [`📣 *اجتماع مهم: ${a.title}*`, `📅 ${annDay(a)} ${fmtDate(a.date)}`, a.time && `🕒 ${a.time}`, a.place && `📍 ${a.place}`, a.details && "\n" + a.details, `\n${SITE}/#team/meetings`].filter(Boolean).join("\n");
+  function annICS(a) {
+    const d = a.date.replace(/-/g, ""), esc2 = (x) => String(x || "").replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([,;])/g, "\\$1");
+    let start, end;
+    if (a.time) { const [h, m] = a.time.split(":").map(Number), e = new Date(2000, 0, 1, h + 2, m); start = `DTSTART:${d}T${a.time.replace(":", "")}00`; end = `DTEND:${d}T${String(h + 2 > 23 ? 23 : e.getHours()).padStart(2, "0")}${h + 2 > 23 ? "59" : String(e.getMinutes()).padStart(2, "0")}00`; }
+    else { const n = new Date(a.date + "T12:00:00"); n.setDate(n.getDate() + 1); start = `DTSTART;VALUE=DATE:${d}`; end = `DTEND;VALUE=DATE:${n.toISOString().slice(0, 10).replace(/-/g, "")}`; }
+    return ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Leaders Knot//AR", "BEGIN:VEVENT", `UID:ann-${a.id}@knot.saidaone.space`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, "").slice(0, 15)}Z`, start, end,
+      `SUMMARY:${esc2(a.title)}`, a.place ? `LOCATION:${esc2(a.place)}` : "", `DESCRIPTION:${esc2((a.details ? a.details + "\n\n" : "") + SITE + "/#team/meetings")}`,
+      "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", `DESCRIPTION:${esc2(a.title)}`, "END:VALARM", "END:VEVENT", "END:VCALENDAR"].filter(Boolean).join("\r\n");
+  }
+  // Banner with the next announced meeting (shown on every My team tab except Meetings, and on the home page).
+  const annBanner = (link) => { const a = upcomingAnn()[0]; if (!a) return "";
+    const more = upcomingAnn().length - 1;
+    return `<div class="ann-banner" dir="rtl" lang="ar">${ic("flag")}<div><small>اجتماع مهم · ${esc(annLeft(a))}${more > 0 ? ` · و${more} ${more === 1 ? "إعلان آخر" : "إعلانات أخرى"}` : ""}</small><b dir="auto">${esc(a.title)}</b><span>${esc(annWhen(a))}${a.place ? " · " + esc(a.place) : ""}</span></div>${link ? `<a class="btn sm" href="#team/meetings">التفاصيل</a>` : `<button class="btn sm" data-team-tab="meetings">التفاصيل</button>`}</div>`; };
+  function pushCard() {
+    const msg = { on: ["bell-on", "الإشعارات مفعّلة على هذا الجهاز", "يصلك إشعار عند إعلان اجتماع، وتذكير قبله بيوم."],
+      off: ["", "فعّل إشعارات الهاتف", "ليصلك إشعار فور إعلان اجتماع مهم، وتذكير قبله بيوم. فعّلها على كل جهاز تستعمله."],
+      ios: ["", "الإشعارات على iPhone", "افتح الموقع في Safari، اضغط زر المشاركة ثم «إضافة إلى الشاشة الرئيسية». افتح الموقع من الأيقونة الجديدة، ثم فعّل الإشعارات من هنا."],
+      denied: ["", "الإشعارات محظورة", "سبق أن رفضت الإشعارات لهذا الموقع. فعّلها من إعدادات المتصفح (رمز القفل بجانب العنوان) ثم أعد تحميل الصفحة."],
+      unsupported: ["", "الإشعارات غير مدعومة", "هذا المتصفح لا يدعم الإشعارات. جرّب Chrome على أندرويد أو الكمبيوتر."], unknown: ["", "الإشعارات", "جارٍ التحقق…"] }[pushState] || [];
+    const btn = !ann.push ? "" : pushState === "on" ? `<button class="btn sm ghost" data-team="push-off">إيقاف</button>` : pushState === "off" ? `<button class="btn sm" data-team="push-on">${ic("zap")}تفعيل الإشعارات</button>` : "";
+    return `<div class="panel ann-push ${pushState === "on" ? "on" : ""}"><span class="ann-push-ic">${ic(pushState === "on" ? "check" : "zap")}</span><div><h3>${msg[1]}</h3><p class="muted">${ann.push ? msg[2] : "الإشعارات غير متاحة بعد على الخادم."}</p></div>${btn}</div>`;
+  }
+  function annForm() {
+    const a = annEdit ? ann.list.find((x) => String(x.id) === String(annEdit)) || {} : {};
+    return `<form class="panel tm-form ann-form" id="ann-form"><div class="tm-ph"><h3>${annEdit ? "تعديل الإعلان" : "إعلان اجتماع جديد"}</h3></div>
+      <div class="tm-fields">
+        <label class="field wide"><span>عنوان الاجتماع *</span><input id="ann-title" maxlength="120" required value="${esc(a.title || "")}" placeholder="مثال: اجتماع القادة الشهري"></label>
+        <label class="field"><span>التاريخ *</span><input id="ann-date" type="date" required min="${annEdit ? "" : ann.today || todayISO()}" value="${esc(a.date || "")}"></label>
+        <label class="field"><span>الساعة</span><input id="ann-time" type="time" value="${esc(a.time || "")}"></label>
+        <label class="field wide"><span>المكان</span><input id="ann-place" maxlength="160" value="${esc(a.place || "")}" placeholder="مثال: مقر الفوج"></label>
+        <label class="field wide"><span>التفاصيل</span><textarea id="ann-details" maxlength="1500" rows="4" placeholder="جدول الأعمال، ما يجب إحضاره…">${esc(a.details || "")}</textarea></label>
+        ${annEdit ? `<label class="tm-check"><input type="checkbox" id="ann-notify"> أرسل إشعاراً بالتعديل إلى القادة</label>` : `<p class="muted tm-check">عند النشر يصل إشعار إلى كل قائد فعّل الإشعارات، وتذكير قبل الاجتماع بيوم.</p>`}
+      </div>
+      <div class="actions"><button class="btn" type="submit">${ic("check")}${annEdit ? "حفظ" : "نشر وإرسال إشعار"}</button><button type="button" class="btn ghost" data-team="ann-cancel">إلغاء</button></div></form>`;
+  }
+  const annCard = (a, past) => `<article class="ann-card${past ? " past" : ""}" dir="rtl"><div class="ann-date"><small>${esc(annDay(a))}</small><b>${new Date(a.date + "T12:00:00").getDate()}</b><small>${esc(new Date(a.date + "T12:00:00").toLocaleDateString("ar-LB", { month: "long" }))}</small></div>
+      <div class="ann-body"><span class="ann-left">${esc(annLeft(a))}</span><h3 dir="auto">${esc(a.title)}</h3>
+        <p class="ann-meta">${a.time ? `<span>${ic("clock")}${esc(a.time)}</span>` : ""}${a.place ? `<span>${ic("map")}${esc(a.place)}</span>` : ""}</p>
+        ${a.details ? `<p class="ann-details" dir="auto">${esc(a.details)}</p>` : ""}
+        <p class="ann-by muted">أعلنه ${esc(a.by_name || "قيادة الفوج")}</p>
+        ${past ? "" : `<div class="ann-actions"><a class="btn sm ann-wa" href="https://wa.me/?text=${encodeURIComponent(waText(a))}" target="_blank" rel="noopener">${ic("chat")}مشاركة على واتساب</a><button class="btn sm ghost" data-team="ann-ics" data-id="${a.id}">${ic("calendar")}أضف إلى التقويم</button>
+          ${ann.canPost ? `<button class="btn sm ghost" data-team="ann-edit" data-id="${a.id}">${ic("pen")}تعديل</button><button class="btn sm ghost danger" data-team="ann-del" data-id="${a.id}">${ic("x")}حذف</button>` : ""}</div>`}
+      </div></article>`;
+  function teamMeetings() {
+    if (!ann.loaded) return `<div class="empty-state">${ic("calendar")}<p>جارٍ التحميل…</p></div>`;
+    const up = upcomingAnn(), past = ann.list.filter((a) => a.date < (ann.today || todayISO()));
+    return `${pushCard()}
+      ${ann.canPost ? (annEdit !== null ? annForm() : `<div class="ann-new"><button class="btn" data-team="ann-new">${ic("plus")}إعلان اجتماع جديد</button><span class="muted">يصل إشعار إلى كل القادة الذين فعّلوا الإشعارات.</span></div>`) : ""}
+      <h3 class="ann-h">الاجتماعات القادمة</h3>
+      ${up.length ? `<div class="ann-list">${up.map((a) => annCard(a)).join("")}</div>` : `<div class="empty-state small">${ic("calendar")}<p>لا اجتماعات معلنة حالياً.${ann.canPost ? "" : " سيظهر هنا ما يعلنه قائد الفوج ومساعده."}</p></div>`}
+      ${past.length ? `<details class="ann-past"><summary>اجتماعات سابقة (${past.length})</summary><div class="ann-list">${past.map((a) => annCard(a, true)).join("")}</div></details>` : ""}`;
+  }
+  function annClick(a, t) {
+    const id = t.dataset.id, item = ann.list.find((x) => String(x.id) === String(id));
+    if (a === "push-on") { pushOn().catch((e) => toast(e.message || "تعذّر تفعيل الإشعارات.", "x")).finally(() => teamRedraw()); return true; }
+    if (a === "push-off") { pushOff().catch(() => {}).finally(() => teamRedraw()); return true; }
+    if (a === "ann-new") { annEdit = ""; teamRedraw(); document.getElementById("ann-title").focus(); return true; }
+    if (a === "ann-edit") { annEdit = id; teamRedraw(); document.getElementById("ann-form").scrollIntoView({ behavior: "smooth", block: "start" }); return true; }
+    if (a === "ann-cancel") { annEdit = null; teamRedraw(); return true; }
+    if (a === "ann-ics" && item) { download(`meeting-${item.date}.ics`, annICS(item), "text/calendar"); return true; }
+    if (a === "ann-del" && item) { if (confirm(`حذف إعلان «${item.title}»؟`)) sync(async () => { await api("announce", "DELETE", { id: item.id }); ann.list = ann.list.filter((x) => x !== item); }, "حُذف الإعلان"); return true; }
+    if (a === "ann-save") {
+      const g = (k) => (document.getElementById(k) || {}).value || "", data = { id: annEdit || undefined, title: g("ann-title").trim(), date: g("ann-date"), time: g("ann-time"), place: g("ann-place").trim(), details: g("ann-details").trim(), notify: !!(document.getElementById("ann-notify") || {}).checked };
+      if (!data.title) { toast("الرجاء كتابة عنوان الاجتماع.", "x"); return true; }
+      if (!data.date) { toast("الرجاء اختيار التاريخ.", "x"); return true; }
+      sync(async () => { const r = await api("announce", "POST", data); annEdit = null; await loadAnn(); toast(data.id && !data.notify ? "حُفظ التعديل" : r.sent ? `نُشر وأُرسل إشعار إلى ${r.sent} ${r.sent === 1 ? "جهاز" : "أجهزة"}` : "نُشر الإعلان. لم يفعّل أي قائد آخر الإشعارات بعد."); });
+      return true;
+    }
+    return false;
+  }
+  // Home page: signed-in leaders see the next announced meeting under the hero.
+  async function homeAnn() {
+    if (localStorage.getItem("lk_in") !== "1") return; // only devices where a leader has signed in
+    try { const r = await api("announcements"); ann = Object.assign(ann, { list: r.announcements || [], loaded: true, canPost: !!r.canPost, push: !!r.push, today: r.today || todayISO() }); } catch (e) { if (e.status === 401 || e.status === 403) localStorage.removeItem("lk_in"); return; }
+    const html = annBanner(true), hero = main.querySelector(".hero");
+    if (html && hero && !main.querySelector(".ann-banner")) hero.insertAdjacentHTML("afterend", `<div class="wrap ann-home">${html}</div>`);
+  }
+
+  document.addEventListener("submit", (e) => { if (e.target.id !== "ann-form") return; e.preventDefault(); if (!teamBusy) annClick("ann-save", e.target); });
+
   // ----- page -----
   function teamBody() {
     if (account === undefined) return `<div class="empty-state">${ic("team")}<p>جارٍ التحميل…</p></div>`;
     if (!account) return authScreen();
     if (!account.approved) return waitScreen();
     if (acctError && teamLoaded && !team.units.length) return waitScreen(acctError);
-    const tabs = [["dashboard", "target", "Dashboard"], ["members", "users", "Members"], ["patrols", "flag", isLd(singleUnit()) ? "Units" : "Patrols"], ["attendance", "check", "Attendance"], ["account", "shield", "Account"]];
-    const body = teamTab === "patrols" ? teamPatrols() : teamTab === "members" ? teamMembers() : teamTab === "attendance" ? teamAttendance() : teamTab === "account" ? teamAccount() : teamDashboard();
+    const tabs = [["dashboard", "target", "Dashboard"], ["meetings", "calendar", "Meetings"], ["members", "users", "Members"], ["patrols", "flag", isLd(singleUnit()) ? "Units" : "Patrols"], ["attendance", "check", "Attendance"], ["account", "shield", "Account"]];
+    const body = teamTab === "patrols" ? teamPatrols() : teamTab === "members" ? teamMembers() : teamTab === "attendance" ? teamAttendance() : teamTab === "account" ? teamAccount() : teamTab === "meetings" ? teamMeetings() : teamDashboard();
     return `<div class="tm-top"><div class="tm-hello"><span class="tm-av big">${esc((account.name || "?").trim().charAt(0))}</span><div><small>${account.all ? "أهلاً بعودتك" : esc(unitName(account.unit))}</small><b dir="auto">${esc(account.name)}</b></div></div>
         ${account.all ? `<label class="tm-scope"><span>الوحدة</span><select id="tm-scope"><option value="all"${teamScope === "all" ? " selected" : ""}>كل الوحدات</option>${unitOpts(teamScope)}</select></label>` : ""}
         <div class="seg" role="tablist">${tabs.map(([id, i, t]) => `<button data-team-tab="${id}" aria-pressed="${teamTab === id}">${ic(i)}${t}</button>`).join("")}</div>
         <button class="btn sm ghost" data-team="logout">${ic("back")}تسجيل الخروج</button></div>
-      ${body}`;
+      ${teamTab !== "meetings" ? annBanner() : ""}${body}`;
   }
   function teamPage(tab) {
-    if (["dashboard", "members", "patrols", "attendance", "account"].includes(tab)) teamTab = tab;
+    if (["dashboard", "meetings", "members", "patrols", "attendance", "account"].includes(tab)) teamTab = tab;
     if (account === undefined || (account && account.approved && !teamLoaded)) setTimeout(loadAccount, 0);
-    else setTimeout(() => { if (teamTab === "account") drawAdmin(); }, 0);
+    else setTimeout(() => { if (teamTab === "account") drawAdmin(); if (account && account.approved && !ann.loaded) loadAnn().then(teamRedraw); else checkPush(); }, 0);
     return pageHead({ eyebrow: "حسابات القادة", title: "فريقي", text: "أفراد وحدتك في مكان واحد: الملفات، المراحل، الطلائع، أعياد الميلاد والحضور، يعمل عليها كل قادة الوحدة معاً.", icon: "team", accent: "#0d4a38", rtl: true }) +
       `<section class="section"><div class="wrap" id="team-root" dir="rtl" lang="ar">${teamBody()}</div></section>`;
   }
   const teamRedraw = () => { const r = document.getElementById("team-root"); if (!r) return; r.innerHTML = teamBody(); if (account && account.approved && teamTab === "account") drawAdmin(); if (teamTab === "patrols" && patQ) patFilter(); };
   const download = (name, txt, type) => { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); };
   const importData = (d) => sync(async () => { const r = await api("import", "POST", { members: d.members, meetings: d.meetings || [], unit: singleUnit() }); await loadTeam(); toast(`أُضيف ${r.members} أفراد و${r.meetings} اجتماعات`); });
-  const afterLogout = () => { account = null; teamLoaded = false; team = { units: [], members: [], meetings: [], patrols: {} }; teamTab = "dashboard"; teamScope = "all"; };
+  const afterLogout = () => { account = null; teamLoaded = false; team = { units: [], members: [], meetings: [], patrols: {} }; teamTab = "dashboard"; teamScope = "all"; ann = { list: [], loaded: false, canPost: false, push: false, today: "" }; annEdit = null; try { localStorage.removeItem("lk_in"); } catch (e) {} };
 
   document.addEventListener("click", (e) => {
     if (!document.getElementById("team-root")) return;
@@ -1098,6 +1220,7 @@
     if (t.dataset.attDate) { if (!singleUnit()) return; teamTab = "attendance"; attDate = t.dataset.attDate; teamRedraw(); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
     if (t.dataset.teamDel) { const m = team.members.find((x) => x.id === t.dataset.teamDel); if (m && confirm(`حذف ${m.name}؟ سيُحذف ملفه وسجل حضوره من الوحدة نهائياً لكل القادة.`)) { team.members = team.members.filter((x) => x.id !== m.id); team.meetings.forEach((x) => { x.present = x.present.filter((id) => id !== m.id); }); teamEdit = null; sync(() => api("member", "DELETE", { id: m.id }), `حُذف ${m.name}`); } return; }
     const a = t.dataset.team;
+    if (annClick(a, t)) return;
     if (a === "add") { teamTab = "members"; teamEdit = ""; teamRedraw(); document.getElementById("tm-name").focus(); }
     else if (a === "cancel") { teamEdit = null; teamRedraw(); }
     else if (a === "recheck") loadAccount();
@@ -1246,7 +1369,7 @@
       if (!data.email || !data.password) return fail("الرجاء إدخال البريد الإلكتروني وكلمة المرور.");
       if (su && data.password.length < 8) return fail("كلمة المرور يجب أن تكون ٨ أحرف على الأقل.");
       const btn = e.target.querySelector("[type=submit]"); btn.disabled = true;
-      api(su ? "signup" : "login", "POST", data).then(async (r) => { account = r.leader; acctError = ""; teamTab = "dashboard"; teamLoaded = false; if (account.approved) await loadTeam(); teamRedraw(); toast(su ? `أهلاً ${account.name}!` : `أهلاً بعودتك ${account.name}`); })
+      api(su ? "signup" : "login", "POST", data).then(async (r) => { account = r.leader; acctError = ""; teamTab = "dashboard"; teamLoaded = false; if (account.approved) await Promise.all([loadTeam(), loadAnn()]); teamRedraw(); toast(su ? `أهلاً ${account.name}!` : `أهلاً بعودتك ${account.name}`); })
         .catch((x) => { btn.disabled = false; fail(x.code === "no_database" ? "الحسابات غير متصلة بعد." : x.message); });
       return;
     }
@@ -1386,6 +1509,7 @@
     document.getElementById("nav").classList.remove("open");
     document.getElementById("menu-btn").setAttribute("aria-expanded", "false");
     if (page === "games") drawGames();
+    if (page === "home") homeAnn();
     if (page === "resource") { drawRes.n = 60; drawRes(); }
     if (page === "lab" && params.toString()) generate();
     effects();
