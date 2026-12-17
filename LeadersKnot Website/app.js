@@ -860,7 +860,7 @@
     const recent = meetingsSorted().slice(0, 8 * Math.max(1, team.units.length));
     const slots = recent.reduce((a, x) => a + ms.filter((m) => eligible(m, x)).length, 0);
     const rate = slots ? Math.round(recent.reduce((a, x) => a + x.present.filter((id) => ms.some((m) => m.id === id)).length, 0) / slots * 100) : null;
-    const bdays = ms.map((m) => [m, daysToBirthday(m.dob)]).filter(([, d]) => d != null && d <= 30).sort((a, b) => a[1] - b[1]);
+    const bdays = birthdaysThisMonth(ms);
     const multi = team.units.length > 1;
     const byUnit = TEAM_UNITS.map((u) => [u, ms.filter((m) => m.unit === u.id).length]).filter(([, n]) => n);
     const watch = ms.filter((m) => missedRecent(m, 3));
@@ -870,9 +870,10 @@
         <div class="tm-stat"><span>${ic("users")}</span><b>${ms.length}</b><small>الأفراد الناشطون</small></div>
         <div class="tm-stat"><span>${ic("calendar")}</span><b>${ages.length ? (ages.reduce((a, b) => a + b, 0) / ages.length).toFixed(1) : "–"}</b><small>متوسط العمر</small></div>
         <div class="tm-stat"><span>${ic("check")}</span><b>${pct(rate)}</b><small>نسبة الحضور الأخيرة</small></div>
-        <div class="tm-stat"><span>${ic("star")}</span><b>${bdays.length}</b><small>أعياد ميلاد خلال ٣٠ يوماً</small></div>
+        <div class="tm-stat"><span>${ic("star")}</span><b>${bdays.length}</b><small>أعياد ميلاد هذا الشهر</small></div>
       </div>
       <div class="tm-grid">
+        <div class="panel span2 tm-bday"><div class="tm-ph"><h3>${ic("star")}أعياد الميلاد في ${monthName()}</h3><span class="muted">${bdays.length ? bdays.length + " " + (bdays.length === 1 ? "عيد" : "أعياد") : ""}</span></div>${bdayList(bdays, multi)}</div>
         <div class="panel span2"><div class="tm-ph"><h3>منحنى الحضور</h3>${singleUnit() ? `<button class="btn sm ghost" data-team-tab="attendance">${ic("check")}تسجيل الحضور</button>` : ""}</div>${chartAttendance()}</div>
         <div class="panel"><h3>الأعمار</h3>${chartAges(ms)}</div>
         ${multi ? `<div class="panel"><h3>حسب الوحدة</h3>${byUnit.map(([u, n]) => tbar(esc(u.name), n, Math.max(...byUnit.map((x) => x[1])), u.color)).join("")}</div>` : ""}
@@ -880,13 +881,19 @@
         <div class="panel"><h3>${isLd(singleUnit()) ? "حسب الوحدة" : "حسب الطليعة"}</h3>${bars(countBy(ms, (m) => m.patrol ? (multi ? unitName(m.unit) + " · " : "") + m.patrol : "", "بلا طليعة"), "var(--ember)")}</div>
         <div class="panel"><h3>حسب الجنس</h3>${bars(countBy(ms, (m) => m.gender, "غير محدد"), "#3b4a8f")}</div>
         <div class="panel"><h3>فصائل الدم</h3>${bars(countBy(ms, (m) => m.blood, "غير معروفة"), "#e5484d")}</div>
-        <div class="panel"><h3>أعياد الميلاد القادمة</h3>${bdayList(bdays)}</div>
         <div class="panel"><h3>بحاجة لمتابعة</h3>${watch.length ? `<p class="muted">غاب عن آخر ٣ اجتماعات:</p><ul class="tm-list">${watch.map((m) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span dir="ltr">${esc(m.parent_phone || m.phone || "لا رقم محفوظ")}</span></li>`).join("")}</ul>` : `<p class="muted">${recent.length >= 3 ? "الجميع حضر اجتماعاً واحداً على الأقل من آخر ٣ اجتماعات." : "بعد تسجيل حضور ٣ اجتماعات، يظهر هنا من يتكرر غيابه."}</p>`}
           ${missing.length ? `<p class="muted" style="margin-top:.8rem">معلومات ناقصة (${missing.length}):</p><ul class="tm-list">${missing.slice(0, 6).map((m) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span>${[!m.dob && "تاريخ الميلاد", !m.level && "المرحلة", !(m.phone || m.parent_phone) && "الهاتف"].filter(Boolean).join("، ")}</span></li>`).join("")}</ul>` : ""}</div>
         <div class="panel"><h3>ملاحظات صحية</h3>${health.length ? `<ul class="tm-list">${health.map((m) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span dir="auto">${esc(m.health)}</span></li>`).join("")}</ul>` : `<p class="muted">لا حساسية أو أدوية مسجّلة.</p>`}</div>
       </div>`;
   }
-  const bdayList = (bdays) => bdays.length ? `<ul class="tm-list">${bdays.map(([m, d]) => `<li><button data-team-open="${m.id}">${esc(m.name)}</button><span>${d === 0 ? "🎉 اليوم" : d === 1 ? "غداً" : "بعد " + d + " يوماً"} · يتمّ ${(ageOf(m.dob) || 0) + 1}</span></li>`).join("")}</ul>` : "<p class='muted'>لا شيء خلال ٣٠ يوماً.</p>";
+  // Birthdays in the current calendar month, by day. dob is "YYYY-MM-DD".
+  const monthName = () => new Date().toLocaleDateString("ar-LB", { month: "long" });
+  const birthdaysThisMonth = (ms) => { const n = new Date(), mo = n.getMonth() + 1;
+    return ms.filter((m) => m.dob && +String(m.dob).slice(5, 7) === mo).map((m) => [m, +String(m.dob).slice(8, 10)]).sort((a, b) => a[1] - b[1]); };
+  const bdayList = (bdays, multi) => { const today = new Date().getDate();
+    return bdays.length ? `<ul class="tm-bdays">${bdays.map(([m, day]) => { const u = unitOf(m.unit), when = day === today ? "today" : day < today ? "past" : "soon", turns = (ageOf(m.dob) || 0) + (when === "soon" ? 1 : 0);
+      return `<li class="${when}" style="--c:${u ? u.color : "var(--pine)"}"><span class="bd-day"><b>${day}</b><small>${esc(monthName())}</small></span><button data-team-open="${m.id}">${esc(m.name)}</button><span class="bd-meta">${when === "today" ? "🎉 اليوم" : when === "past" ? "مضى" : "بعد " + (day - today) + (day - today === 1 ? " يوم" : " أيام")} · ${turns ? "يتمّ " + turns : ""}${multi && u ? " · " + esc(u.name) : ""}</span></li>`; }).join("")}</ul>`
+      : `<p class="muted">لا أعياد ميلاد في ${monthName()}. تأكد من إدخال تاريخ الميلاد لكل فرد.</p>`; };
   function importBanner() {
     const lt = localTeam(); if (!lt) return "";
     return `<div class="callout tm-import">${ic("up")}<div><b>${lt.members.length} أفراد محفوظون على هذا الجهاز</b> من قبل إنشاء الحسابات. أضفهم إلى وحدتك.</div><button class="btn sm" data-team="import-local">أضفهم</button><button class="btn sm ghost" data-team="dismiss-local">ليس الآن</button></div>`;
